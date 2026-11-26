@@ -14,7 +14,7 @@ from icon4py.model.atmosphere.diffusion.stencils.calculate_nabla2_and_smag_coeff
     calculate_nabla2_and_smag_coefficients_for_vn,
 )
 from icon4py.model.common import dimension as dims, type_alias as ta
-from icon4py.model.common.grid import base, horizontal as h_grid
+from icon4py.model.common.grid import base, bounds, horizontal as h_grid
 from icon4py.model.testing import stencil_tests
 
 
@@ -24,16 +24,8 @@ class TestCalculateNabla2AndSmagCoefficientsForVn(stencil_tests.StencilTest):
     OUTPUTS = ("kh_smag_e", "z_nabla2_e")
     STATIC_PARAMS = {
         stencil_tests.StandardStaticVariants.NONE: (),
-        stencil_tests.StandardStaticVariants.COMPILE_TIME_DOMAIN: (
-            "horizontal_start",
-            "horizontal_end",
-            "vertical_start",
-            "vertical_end",
-        ),
-        stencil_tests.StandardStaticVariants.COMPILE_TIME_VERTICAL: (
-            "vertical_start",
-            "vertical_end",
-        ),
+        stencil_tests.StandardStaticVariants.COMPILE_TIME_DOMAIN: ("edges", "levels"),
+        stencil_tests.StandardStaticVariants.COMPILE_TIME_VERTICAL: ("levels",),
     }
 
     @stencil_tests.static_reference
@@ -51,12 +43,12 @@ class TestCalculateNabla2AndSmagCoefficientsForVn(stencil_tests.StencilTest):
         dual_normal_vert_x: np.ndarray,
         dual_normal_vert_y: np.ndarray,
         vn: np.ndarray,
-        horizontal_start: int,
-        horizontal_end: int,
-        vertical_start: int,
-        vertical_end: int,
         **kwargs,
     ) -> dict:
+        edge_domain = h_grid.domain(dims.EdgeDim)
+        horizontal_start = grid.start_index(edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5))
+        horizontal_end = grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
+        vertical_start, vertical_end = 0, grid.num_levels
         connectivities = stencil_tests.connectivities_asnumpy(grid)
         e2c2v = connectivities[dims.E2C2V]
 
@@ -187,10 +179,8 @@ class TestCalculateNabla2AndSmagCoefficientsForVn(stencil_tests.StencilTest):
         z_nabla2_e = data_alloc.zero_field(dims.EdgeDim, dims.KDim, dtype=ta.wpfloat)
         kh_smag_e = data_alloc.zero_field(dims.EdgeDim, dims.KDim, dtype=ta.vpfloat)
 
-        edge_domain = h_grid.domain(dims.EdgeDim)
-        horizontal_start = grid.start_index(edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5))
-        horizontal_end = grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
-        assert horizontal_start < horizontal_end
+        edges = bounds.horizontal_bounds(grid, dims.EdgeDim, bounds.EdgeBounds)
+        assert edges.start_lateral_boundary_level_5 < edges.end_halo_level_2
 
         return dict(
             diff_multfac_smag=diff_multfac_smag,
@@ -206,8 +196,11 @@ class TestCalculateNabla2AndSmagCoefficientsForVn(stencil_tests.StencilTest):
             vn=vn,
             kh_smag_e=kh_smag_e,
             z_nabla2_e=z_nabla2_e,
-            horizontal_start=horizontal_start,
-            horizontal_end=horizontal_end,
-            vertical_start=0,
-            vertical_end=grid.num_levels,
+            edges=edges,
+            levels=bounds.VerticalBounds(
+                num_levels=gtx.int32(grid.num_levels),
+                nflatlev=gtx.int32(0),
+                end_index_of_damping_layer=gtx.int32(0),
+                kstart_moist=gtx.int32(0),
+            ),
         )

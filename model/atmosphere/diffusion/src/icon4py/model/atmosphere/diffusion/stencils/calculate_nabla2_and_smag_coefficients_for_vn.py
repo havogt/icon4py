@@ -10,6 +10,7 @@ from gt4py.next import astype, sqrt
 
 from icon4py.model.common import dimension as dims, field_type_aliases as fa
 from icon4py.model.common.dimension import E2C2V
+from icon4py.model.common.grid import bounds
 from icon4py.model.common.math.differential_operators import laplacian_on_edge
 from icon4py.model.common.type_alias import vpfloat, wpfloat
 
@@ -80,10 +81,8 @@ def calculate_nabla2_and_smag_coefficients_for_vn(
     vn: fa.EdgeKField[wpfloat],
     kh_smag_e: fa.EdgeKField[vpfloat],
     z_nabla2_e: fa.EdgeKField[wpfloat],
-    horizontal_start: gtx.int32,
-    horizontal_end: gtx.int32,
-    vertical_start: gtx.int32,
-    vertical_end: gtx.int32,
+    edges: bounds.EdgeBounds,
+    levels: bounds.VerticalBounds,
 ) -> None:
     _calculate_nabla2_and_smag_coefficients_for_vn(
         diff_multfac_smag=diff_multfac_smag,
@@ -99,7 +98,7 @@ def calculate_nabla2_and_smag_coefficients_for_vn(
         vn=vn,
         out=(kh_smag_e, z_nabla2_e),
         domain={
-            dims.EdgeDim: (horizontal_start, horizontal_end),
-            dims.KDim: (vertical_start, vertical_end),
+            dims.EdgeDim: (edges.start_lateral_boundary_level_5, edges.end_halo_level_2),
+            dims.KDim: (0, levels.num_levels),
         },
     )

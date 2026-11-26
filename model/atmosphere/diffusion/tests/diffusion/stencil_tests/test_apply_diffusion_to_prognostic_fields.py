@@ -17,7 +17,7 @@ from icon4py.model.atmosphere.diffusion.stencils.apply_diffusion_to_prognostic_f
     apply_diffusion_to_prognostic_fields,
 )
 from icon4py.model.common import constants, dimension as dims, type_alias as ta
-from icon4py.model.common.grid import base, horizontal as h_grid
+from icon4py.model.common.grid import base, bounds, horizontal as h_grid
 from icon4py.model.testing import stencil_tests, test_utils
 
 from .test_apply_nabla2_to_vn_in_lateral_boundary import (
@@ -225,6 +225,9 @@ def calculate_nabla4_numpy(
     return z_nabla4_e2
 
 
+_NRDMAX = 13
+
+
 @pytest.mark.single_precision_ready
 @pytest.mark.uses_concat_where
 @pytest.mark.continuous_benchmarking
@@ -239,28 +242,15 @@ class TestApplyDiffusionToPrognosticFields(stencil_tests.StencilTest):
             "apply_to_temperature",
             "limited_area",
             "compute_hgrad_w",
-            "start_2nd_nudge_line_idx_e",
-            "nrdmax",
-            "nlev",
-            "w_horizontal_start",
-            "w_horizontal_end",
-            "edge_horizontal_start",
-            "edge_horizontal_end",
-            "hgrad_w_horizontal_start",
-            "hgrad_w_horizontal_end",
-            "cell_horizontal_start",
-            "cell_horizontal_end",
-            "vertical_start",
-            "vertical_end",
+            "cells",
+            "edges",
+            "levels",
         ),
         stencil_tests.StandardStaticVariants.COMPILE_TIME_VERTICAL: (
             "compute_flow_deformation",
             "apply_to_temperature",
             "compute_hgrad_w",
-            "vertical_start",
-            "vertical_end",
-            "nrdmax",
-            "nlev",
+            "levels",
         ),
     }
 
@@ -318,21 +308,26 @@ class TestApplyDiffusionToPrognosticFields(stencil_tests.StencilTest):
         compute_flow_deformation: bool,
         apply_to_temperature: bool,
         limited_area: bool,
-        start_2nd_nudge_line_idx_e: int,
-        nrdmax: int,
-        nlev: int,
-        w_horizontal_start: int,
-        w_horizontal_end: int,
-        edge_horizontal_start: int,
-        edge_horizontal_end: int,
-        hgrad_w_horizontal_start: int,
-        hgrad_w_horizontal_end: int,
-        cell_horizontal_start: int,
-        cell_horizontal_end: int,
-        vertical_start: int,
-        vertical_end: int,
         **kwargs,
     ) -> dict:
+        edge_domain = h_grid.domain(dims.EdgeDim)
+        cell_domain = h_grid.domain(dims.CellDim)
+        start_2nd_nudge_line_idx_e = grid.start_index(edge_domain(h_grid.Zone.NUDGING_LEVEL_2))
+        nrdmax = _NRDMAX
+        nlev = grid.num_levels
+        w_horizontal_start = grid.start_index(cell_domain(h_grid.Zone.INTERIOR))
+        w_horizontal_end = grid.end_index(cell_domain(h_grid.Zone.LOCAL))
+        edge_horizontal_start = grid.start_index(edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5))
+        edge_horizontal_end = grid.end_index(edge_domain(h_grid.Zone.LOCAL))
+        hgrad_w_horizontal_start = (
+            grid.start_index(cell_domain(h_grid.Zone.NUDGING))
+            if limited_area
+            else grid.start_index(cell_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_4))
+        )
+        hgrad_w_horizontal_end = grid.end_index(cell_domain(h_grid.Zone.HALO))
+        cell_horizontal_start = grid.start_index(cell_domain(h_grid.Zone.NUDGING))
+        cell_horizontal_end = grid.end_index(cell_domain(h_grid.Zone.LOCAL))
+        vertical_start, vertical_end = 0, grid.num_levels
         connectivities = stencil_tests.connectivities_asnumpy(grid)
         c2e = connectivities[dims.C2E]
         c2e2c = connectivities[dims.C2E2C]
@@ -547,8 +542,6 @@ class TestApplyDiffusionToPrognosticFields(stencil_tests.StencilTest):
         compute_hgrad_w = request.param["compute_hgrad_w"]
         apply_to_temperature = request.param["apply_to_temperature"]
 
-        edge_domain = h_grid.domain(dims.EdgeDim)
-        cell_domain = h_grid.domain(dims.CellDim)
         limited_area = grid.limited_area if hasattr(grid, "limited_area") else True
         nlev = grid.num_levels
 
@@ -604,7 +597,6 @@ class TestApplyDiffusionToPrognosticFields(stencil_tests.StencilTest):
         dwdy = data_alloc.random_field(dims.CellDim, dims.KHalfDim, dtype=ta.vpfloat)
         diff_multfac_w = ta.wpfloat(5.0)
         diff_multfac_n2w = data_alloc.random_field(dims.KHalfDim, dtype=ta.wpfloat)
-        nrdmax = 13
 
         # theta_v and exner diffusion
         # Use positive, O(1) synthetic values for numerical conditioning, not as
@@ -699,23 +691,12 @@ class TestApplyDiffusionToPrognosticFields(stencil_tests.StencilTest):
             limited_area=limited_area,
             vn=vn,
             w=w,
-            start_2nd_nudge_line_idx_e=grid.start_index(edge_domain(h_grid.Zone.NUDGING_LEVEL_2)),
-            nrdmax=nrdmax,
-            nlev=nlev,
-            w_horizontal_start=grid.start_index(cell_domain(h_grid.Zone.INTERIOR)),
-            w_horizontal_end=grid.end_index(cell_domain(h_grid.Zone.LOCAL)),
-            edge_horizontal_start=grid.start_index(
-                edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5)
+            cells=bounds.horizontal_bounds(grid, dims.CellDim, bounds.CellBounds),
+            edges=bounds.horizontal_bounds(grid, dims.EdgeDim, bounds.EdgeBounds),
+            levels=bounds.VerticalBounds(
+                num_levels=gtx.int32(nlev),
+                nflatlev=gtx.int32(0),
+                end_index_of_damping_layer=gtx.int32(_NRDMAX - 1),
+                kstart_moist=gtx.int32(0),
             ),
-            edge_horizontal_end=grid.end_index(edge_domain(h_grid.Zone.LOCAL)),
-            hgrad_w_horizontal_start=(
-                grid.start_index(cell_domain(h_grid.Zone.NUDGING))
-                if grid.limited_area
-                else grid.start_index(cell_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_4))
-            ),
-            hgrad_w_horizontal_end=grid.end_index(cell_domain(h_grid.Zone.HALO)),
-            cell_horizontal_start=grid.start_index(cell_domain(h_grid.Zone.NUDGING)),
-            cell_horizontal_end=grid.end_index(cell_domain(h_grid.Zone.LOCAL)),
-            vertical_start=0,
-            vertical_end=grid.num_levels,
         )
