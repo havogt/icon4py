@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import functools
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import dace
@@ -32,7 +32,7 @@ _WORKSPACE_SIZE_WARNING = (
 )
 
 
-def dict_values_to_list(d: dict[str, Any]) -> dict[str, list]:
+def dict_values_to_list(d: Mapping[str, Any]) -> dict[str, list]:
     return {k: [v] for k, v in d.items()}
 
 
@@ -225,8 +225,8 @@ def setup_program(
     backend: model_backends.BackendLike,
     constant_args: dict[str, gtx.Field | gtx_typing.Scalar] | None = None,
     variants: dict[str, list[gtx_typing.Scalar]] | None = None,
-    horizontal_sizes: dict[str, gtx.int32] | None = None,
-    vertical_sizes: dict[str, gtx.int32] | None = None,
+    horizontal_sizes: Mapping[str, gtx.int32 | tuple[gtx.int32, ...]] | None = None,
+    vertical_sizes: Mapping[str, gtx.int32 | tuple[gtx.int32, ...]] | None = None,
     offset_provider: gtx_typing.OffsetProvider | None = None,
     backend_config: backend_cfg.BackendConfig | None = None,
 ) -> Callable[..., None]:

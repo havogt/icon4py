@@ -21,6 +21,7 @@ from icon4py.model.atmosphere.diffusion.stencils.compute_diagnostic_quantities_f
     _compute_diagnostic_quantities_for_turbulence,
 )
 from icon4py.model.common import dimension as dims, field_type_aliases as fa
+from icon4py.model.common.grid import bounds
 from icon4py.model.common.type_alias import vpfloat, wpfloat
 
 
@@ -62,7 +63,6 @@ def _apply_diffusion_to_prognostic_fields(
     nudgecoeff_e: fa.EdgeField[wpfloat],
     nudgezone_diff: vpfloat,
     fac_bdydiff_v: wpfloat,
-    start_2nd_nudge_line_idx_e: gtx.int32,
     limited_area: bool,
     area: fa.CellField[wpfloat],
     geofac_n2s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
@@ -74,7 +74,6 @@ def _apply_diffusion_to_prognostic_fields(
     dwdy: fa.CellKHalfField[vpfloat],
     diff_multfac_w: wpfloat,
     diff_multfac_n2w: fa.KHalfField[wpfloat],
-    nrdmax: gtx.int32,
     theta_v_in: fa.CellKField[wpfloat],
     inv_dual_edge_length: fa.EdgeField[wpfloat],
     zd_vertoffset: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CDim, dims.KDim], gtx.int32],
@@ -90,7 +89,8 @@ def _apply_diffusion_to_prognostic_fields(
     rd_o_cvd: vpfloat,
     apply_zdiffusion_t: bool,
     apply_to_temperature: bool,
-    nlev: gtx.int32,
+    edges: bounds.EdgeBounds,
+    levels: bounds.VerticalBounds,
 ) -> tuple[
     fa.EdgeKField[wpfloat],
     fa.CellKHalfField[wpfloat],
@@ -151,7 +151,7 @@ def _apply_diffusion_to_prognostic_fields(
         vn=vn_in,
         nudgezone_diff=nudgezone_diff,
         fac_bdydiff_v=fac_bdydiff_v,
-        start_2nd_nudge_line_idx_e=start_2nd_nudge_line_idx_e,
+        start_2nd_nudge_line_idx_e=edges.start_nudging_level_2,
         limited_area=limited_area,
     )
 
@@ -161,7 +161,7 @@ def _apply_diffusion_to_prognostic_fields(
         w_old=w_old,
         diff_multfac_w=diff_multfac_w,
         diff_multfac_n2w=diff_multfac_n2w,
-        nrdmax=nrdmax,
+        nrdmax=levels.end_index_of_damping_layer + 1,  # +1 since Fortran includes boundaries
     )
 
     # TODO(havogt): Note that `concat_where(dims.KDim == nlev-2, ...)` is currently broken
@@ -170,7 +170,7 @@ def _apply_diffusion_to_prognostic_fields(
     theta_v, exner = (
         _apply_diffusion_to_theta_and_exner(
             kh_smag_e=concat_where(
-                dims.KDim >= nlev - 2,
+                dims.KDim >= levels.num_levels - 2,
                 _calculate_enhanced_diffusion_coefficients_for_grid_point_cold_pools(
                     theta_v=theta_v_in,
                     theta_ref_mc=theta_ref_mc,
@@ -253,19 +253,9 @@ def apply_diffusion_to_prognostic_fields(
     w: fa.CellKHalfField[wpfloat],
     div_ic: fa.CellKHalfField[vpfloat],
     hdef_ic: fa.CellKHalfField[vpfloat],
-    start_2nd_nudge_line_idx_e: gtx.int32,
-    nrdmax: gtx.int32,
-    nlev: gtx.int32,
-    w_horizontal_start: gtx.int32,
-    w_horizontal_end: gtx.int32,
-    edge_horizontal_start: gtx.int32,
-    edge_horizontal_end: gtx.int32,
-    hgrad_w_horizontal_start: gtx.int32,
-    hgrad_w_horizontal_end: gtx.int32,
-    cell_horizontal_start: gtx.int32,
-    cell_horizontal_end: gtx.int32,
-    vertical_start: gtx.int32,
-    vertical_end: gtx.int32,
+    cells: bounds.CellBounds,
+    edges: bounds.EdgeBounds,
+    levels: bounds.VerticalBounds,
 ) -> None:
     _apply_diffusion_to_prognostic_fields(
         kh_smag=kh_smag,
@@ -291,7 +281,6 @@ def apply_diffusion_to_prognostic_fields(
         nudgecoeff_e=nudgecoeff_e,
         nudgezone_diff=nudgezone_diff,
         fac_bdydiff_v=fac_bdydiff_v,
-        start_2nd_nudge_line_idx_e=start_2nd_nudge_line_idx_e,
         limited_area=limited_area,
         area=area,
         geofac_n2s=geofac_n2s,
@@ -303,7 +292,6 @@ def apply_diffusion_to_prognostic_fields(
         dwdy=dwdy,
         diff_multfac_w=diff_multfac_w,
         diff_multfac_n2w=diff_multfac_n2w,
-        nrdmax=nrdmax,
         theta_v_in=theta_v_in,
         inv_dual_edge_length=inv_dual_edge_length,
         zd_vertoffset=zd_vertoffset,
@@ -319,40 +307,41 @@ def apply_diffusion_to_prognostic_fields(
         rd_o_cvd=rd_o_cvd,
         apply_zdiffusion_t=apply_zdiffusion_t,
         apply_to_temperature=apply_to_temperature,
-        nlev=nlev,
+        edges=edges,
+        levels=levels,
         out=(vn, w, dwdx, dwdy, theta_v, exner, div_ic, hdef_ic),
         domain=(
             {
-                dims.EdgeDim: (edge_horizontal_start, edge_horizontal_end),
-                dims.KDim: (vertical_start, vertical_end),
+                dims.EdgeDim: (edges.start_lateral_boundary_level_5, edges.end_local),
+                dims.KDim: (0, levels.num_levels),
             },
             {
-                dims.CellDim: (w_horizontal_start, w_horizontal_end),
-                dims.KHalfDim: (vertical_start, vertical_end),
+                dims.CellDim: (cells.start_interior, cells.end_local),
+                dims.KHalfDim: (0, levels.num_levels),
             },
             {
-                dims.CellDim: (hgrad_w_horizontal_start, hgrad_w_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_halo),
+                dims.KHalfDim: (1, levels.num_levels),
             },
             {
-                dims.CellDim: (hgrad_w_horizontal_start, hgrad_w_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_halo),
+                dims.KHalfDim: (1, levels.num_levels),
             },
             {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KDim: (vertical_start, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_local),
+                dims.KDim: (0, levels.num_levels),
             },
             {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KDim: (vertical_start, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_local),
+                dims.KDim: (0, levels.num_levels),
             },
             {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_local),
+                dims.KHalfDim: (1, levels.num_levels),
             },
             {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
+                dims.CellDim: (cells.start_nudging, cells.end_local),
+                dims.KHalfDim: (1, levels.num_levels),
             },
         ),
     )

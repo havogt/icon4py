@@ -43,7 +43,7 @@ from icon4py.model.common import (
 )
 from icon4py.model.common.config import config_io, options as common_conf_opt
 from icon4py.model.common.decomposition import definitions as decomposition
-from icon4py.model.common.grid import horizontal as h_grid, icon as icon_grid, vertical as v_grid
+from icon4py.model.common.grid import bounds, icon as icon_grid, vertical as v_grid
 from icon4py.model.common.interpolation.stencils.mo_intp_rbf_rbf_vec_interpol_vertex import (
     mo_intp_rbf_rbf_vec_interpol_vertex,
 )
@@ -510,7 +510,6 @@ class Diffusion(component.Component):
         )
         #: threshold temperature deviation from neighboring grid points that activates extra diffusion against runaway cooling
         self.thresh_tdiff: wpfloat = wpfloat(-5.0)
-        self._horizontal_start_index_w_diffusion: gtx.int32 = gtx.int32(0)
 
         self.nudgezone_diff: vpfloat = gtx.astype(
             wpfloat(0.04) / (max_nudging_coefficient + constants.WP_EPS), vpfloat
@@ -526,7 +525,7 @@ class Diffusion(component.Component):
         self.diff_multfac_w: wpfloat = gtx.astype(
             min(1.0 / 48.0, params.K4W * ndyn_substeps_as_float), wpfloat
         )
-        self._determine_horizontal_domains()
+        self._bounds = bounds.GridBounds.from_grid(self._grid, self._vertical_grid)
 
         self.mo_intp_rbf_rbf_vec_interpol_vertex = setup_program(
             backend=backend,
@@ -536,8 +535,8 @@ class Diffusion(component.Component):
                 "ptr_coeff_2": self._interpolation_state.rbf_coeff_2,
             },
             horizontal_sizes={
-                "horizontal_start": self._vertex_start_lateral_boundary_level_2,
-                "horizontal_end": self._vertex_end_local,
+                "horizontal_start": self._bounds.vertices.start_lateral_boundary_level_2,
+                "horizontal_end": self._bounds.vertices.end_local,
             },
             vertical_sizes={
                 "vertical_start": gtx.int32(0),
@@ -558,11 +557,8 @@ class Diffusion(component.Component):
                 "dual_normal_vert_x": self._edge_params.dual_normal_vert[0],
                 "dual_normal_vert_y": self._edge_params.dual_normal_vert[1],
             },
-            horizontal_sizes={
-                "horizontal_start": self._edge_start_lateral_boundary_level_5,
-                "horizontal_end": self._edge_end_halo_level_2,
-            },
-            vertical_sizes={"vertical_start": 0, "vertical_end": self._grid.num_levels},
+            horizontal_sizes={"edges": self._bounds.edges},
+            vertical_sizes={"levels": self._bounds.levels},
             offset_provider=self._grid.connectivities,
         )
 
@@ -612,25 +608,8 @@ class Diffusion(component.Component):
                 "compute_flow_deformation": compute_flow_deformation,
                 "apply_to_temperature": self.config.apply_to_temperature,
             },
-            horizontal_sizes={
-                "edge_horizontal_start": self._edge_start_lateral_boundary_level_5,
-                "edge_horizontal_end": self._edge_end_local,
-                "start_2nd_nudge_line_idx_e": self._edge_start_nudging_level_2,
-                "hgrad_w_horizontal_start": self._horizontal_start_index_w_diffusion,
-                "hgrad_w_horizontal_end": self._cell_end_halo,
-                "cell_horizontal_start": self._cell_start_nudging,
-                "cell_horizontal_end": self._cell_end_local,
-                "w_horizontal_start": self._cell_start_interior,
-                "w_horizontal_end": self._cell_end_local,
-            },
-            vertical_sizes={
-                "vertical_start": gtx.int32(0),
-                "vertical_end": gtx.int32(self._grid.num_levels),
-                "nrdmax": gtx.int32(
-                    self._vertical_grid.end_index_of_damping_layer + 1
-                ),  # +1 since Fortran includes boundaries
-                "nlev": gtx.int32(self._grid.num_levels),
-            },
+            horizontal_sizes={"cells": self._bounds.cells, "edges": self._bounds.edges},
+            vertical_sizes={"levels": self._bounds.levels},
             offset_provider=self._grid.connectivities,
         )
         self.copy_field_on_cell_k = setup_program(
@@ -685,11 +664,7 @@ class Diffusion(component.Component):
                     self._vertical_grid.end_index_of_damping_layer + 1
                 ].as_scalar(),
             },
-            vertical_sizes={
-                "vertical_start": 1,
-                "vertical_end": gtx.int32(self._vertical_grid.end_index_of_damping_layer + 1),
-                "end_index_of_damping_layer": self._vertical_grid.end_index_of_damping_layer,
-            },
+            vertical_sizes={"levels": self._bounds.levels},
         )(diff_multfac_n2w=self.diff_multfac_n2w)
 
     def _allocate_local_fields(self, allocator: gtx_typing.Allocator | None) -> None:
@@ -733,39 +708,6 @@ class Diffusion(component.Component):
         self.vn_tmp = data_alloc.zero_field(
             self._grid, dims.EdgeDim, dims.KDim, dtype=ta.wpfloat, allocator=allocator
         )
-
-    def _determine_horizontal_domains(self) -> None:
-        cell_domain = h_grid.domain(dims.CellDim)
-        edge_domain = h_grid.domain(dims.EdgeDim)
-        vertex_domain = h_grid.domain(dims.VertexDim)
-
-        def _get_start_index_for_w_diffusion() -> gtx.int32:
-            return (
-                self._grid.start_index(cell_domain(h_grid.Zone.NUDGING))
-                if self._grid.limited_area
-                else self._grid.start_index(cell_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_4))
-            )
-
-        self._cell_start_interior = self._grid.start_index(cell_domain(h_grid.Zone.INTERIOR))
-        self._cell_start_nudging = self._grid.start_index(cell_domain(h_grid.Zone.NUDGING))
-        self._cell_end_local = self._grid.end_index(cell_domain(h_grid.Zone.LOCAL))
-        self._cell_end_halo = self._grid.end_index(cell_domain(h_grid.Zone.HALO))
-
-        self._edge_start_lateral_boundary_level_5 = self._grid.start_index(
-            edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5)
-        )
-        self._edge_start_nudging_level_2 = self._grid.start_index(
-            edge_domain(h_grid.Zone.NUDGING_LEVEL_2)
-        )
-        self._edge_end_local = self._grid.end_index(edge_domain(h_grid.Zone.LOCAL))
-        self._edge_end_halo_level_2 = self._grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
-
-        self._vertex_start_lateral_boundary_level_2 = self._grid.start_index(
-            vertex_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_2)
-        )
-        self._vertex_end_local = self._grid.end_index(vertex_domain(h_grid.Zone.LOCAL))
-
-        self._horizontal_start_index_w_diffusion = _get_start_index_for_w_diffusion()
 
     def _smag_values_for_run(
         self, initial_run: bool

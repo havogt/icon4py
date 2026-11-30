@@ -11,6 +11,7 @@ from gt4py.next import broadcast, minimum
 from gt4py.next.experimental import concat_where
 
 from icon4py.model.common import dimension as dims, field_type_aliases as fa
+from icon4py.model.common.grid import bounds
 from icon4py.model.common.math.smagorinsky import _en_smag_fac_for_zero_nshift
 from icon4py.model.common.type_alias import wpfloat
 
@@ -158,12 +159,10 @@ def _init_nabla2_factor_in_upper_damping_zone(
 def init_nabla2_factor_in_upper_damping_zone(  # noqa: PLR0917 [too-many-positional-arguments]
     physical_heights: fa.KHalfField[wpfloat],
     diff_multfac_n2w: fa.KHalfField[wpfloat],
-    end_index_of_damping_layer: gtx.int32,
     nshift: gtx.int32,
     heights_nrd_shift: wpfloat,
     heights_1: wpfloat,
-    vertical_start: gtx.int32,
-    vertical_end: gtx.int32,
+    levels: bounds.VerticalBounds,
 ) -> None:
     """
     Calculate diff_multfac_n2w.
@@ -173,19 +172,17 @@ def init_nabla2_factor_in_upper_damping_zone(  # noqa: PLR0917 [too-many-positio
     Args
         physcial_heights: vector of physical heights [m] of the height levels
         k_field: field of k levels
-        end_index_of_damping_layer: index of the level where rayleigh damping starts
         nshift: 0
         heights_nrd_shift: physcial_heights at end_index_of_damping_layer + nshift + 1,
         heights_1: physcial_heights at 1st level,
-        vertical_start: vertical lower bound,
-        vertical_end: vertical upper bound,
+        levels: vertical bounds
     """
     _init_nabla2_factor_in_upper_damping_zone(
         physical_heights=physical_heights,
-        end_index_of_damping_layer=end_index_of_damping_layer,
+        end_index_of_damping_layer=levels.end_index_of_damping_layer,
         nshift=nshift,
         heights_nrd_shift=heights_nrd_shift,
         heights_1=heights_1,
         out=diff_multfac_n2w,
-        domain={dims.KHalfDim: (vertical_start, vertical_end)},
+        domain={dims.KHalfDim: (1, levels.end_index_of_damping_layer + 1)},
     )
