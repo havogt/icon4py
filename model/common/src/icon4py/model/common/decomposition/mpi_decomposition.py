@@ -285,6 +285,9 @@ class GHexMultiNodeExchange(decomp_defs.ExchangeRuntime):
         the granule context where fields otherwise have length nproma.
         """
         if dim.kind == gtx.DimensionKind.HORIZONTAL:
+            if (block_size := getattr(field, "__gt_block_size__", None)) is not None:
+                # ICON's (nproma, nlev, nblks) buffer, which GHEX takes as (nblks, nlev, nproma)
+                return field.ndarray.T[: -(-self._field_size[dim] // block_size)]
             return field.ndarray[: self._field_size[dim]]
         else:
             raise ValueError(f"Unknown dimension {dim}")
