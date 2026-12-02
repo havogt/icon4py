@@ -140,7 +140,7 @@ def solve_nh_init(
     c_owner_mask = test_utils.array_to_array_info(grid_savepoint.c_owner_mask().ndarray)
 
     ffi = cffi.FFI()
-    dycore_wrapper.solve_nh_init(
+    utils.fortran_call(dycore_wrapper.solve_nh_init)(
         ffi=ffi,
         perf_counters=None,
         c_lin_e=c_lin_e,
@@ -548,7 +548,7 @@ def test_dycore_wrapper_granule_inputs(  # noqa: PLR0917 [too-many-positional-ar
         "icon4py.model.atmosphere.dycore.solve_nonhydro.SolveNonhydro.__init__",
         return_value=None,
     ) as mock_init:
-        dycore_wrapper.solve_nh_init(
+        utils.fortran_call(dycore_wrapper.solve_nh_init)(
             ffi=ffi,
             perf_counters=None,
             c_lin_e=c_lin_e,
@@ -678,7 +678,7 @@ def test_dycore_wrapper_granule_inputs(  # noqa: PLR0917 [too-many-positional-ar
     with mock.patch(
         "icon4py.model.atmosphere.dycore.solve_nonhydro.SolveNonhydro.run"
     ) as mock_init:
-        dycore_wrapper.solve_nh_run(
+        utils.fortran_call(dycore_wrapper.solve_nh_run)(
             ffi=ffi,
             perf_counters=None,
             rho_now=rho_now,
@@ -841,7 +841,7 @@ def test_granule_solve_nonhydro_single_step_regional(  # noqa: PLR0917 [too-many
     substep = substep_init
 
     ffi = cffi.FFI()
-    dycore_wrapper.solve_nh_run(
+    utils.fortran_call(dycore_wrapper.solve_nh_run)(
         ffi=ffi,
         perf_counters=None,
         rho_now=rho_now,
@@ -1032,7 +1032,7 @@ def test_granule_solve_nonhydro_multi_step_regional(  # noqa: PLR0917 [too-many-
         if i_substep != 1:
             ddt_vn_apc_ntl1, ddt_vn_apc_ntl2 = ddt_vn_apc_ntl2, ddt_vn_apc_ntl1
 
-        dycore_wrapper.solve_nh_run(
+        utils.fortran_call(dycore_wrapper.solve_nh_run)(
             ffi=ffi,
             perf_counters=None,
             rho_now=rho_now,

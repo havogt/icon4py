@@ -107,6 +107,22 @@ type Float64Array3D = Annotated[
     ),
 ]
 
+type Float64Array4D = Annotated[
+    data_alloc.NDArray,
+    py2fgen.ArrayParamDescriptor(
+        rank=4,
+        dtype=ts.ScalarKind.FLOAT64,
+        memory_space=py2fgen.MemorySpace.MAYBE_DEVICE,
+        is_optional=False,
+    ),
+]
+
+
+def merge_blocks(arr: NDArray) -> NDArray:
+    """View a Fortran (..., nproma, nblks) array as (..., nproma*nblks)."""
+    return arr.reshape((*arr.shape[:-2], arr.shape[-2] * arr.shape[-1]), order="F")
+
+
 type OptionalFloat64Array1D = Annotated[
     data_alloc.NDArray | None,
     py2fgen.ArrayParamDescriptor(

@@ -51,7 +51,7 @@ class SolveNonhydroGranule:
 granule: SolveNonhydroGranule | None  # TODO(havogt): remove module global state
 
 
-@icon4py_export.export
+@icon4py_export.export_init
 def solve_nh_init(  # noqa: PLR0917 [too-many-positional-arguments]
     c_lin_e: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2CDim], gtx.float64],
     c_intp: gtx.Field[gtx.Dims[dims.VertexDim, dims.V2CDim], gtx.float64],
@@ -60,9 +60,9 @@ def solve_nh_init(  # noqa: PLR0917 [too-many-positional-arguments]
     geofac_rot: gtx.Field[gtx.Dims[dims.VertexDim, dims.V2EDim], gtx.float64],
     pos_on_tplane_e_1: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2CDim], gtx.float64],
     pos_on_tplane_e_2: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2CDim], gtx.float64],
-    rbf_vec_coeff_e: wrapper_common.Float64Array2D,
+    rbf_vec_coeff_e: wrapper_common.Float64Array3D,
     e_bln_c_s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], gtx.float64],
-    rbf_vec_coeff_v: wrapper_common.Float64Array3D,
+    rbf_vec_coeff_v: wrapper_common.Float64Array4D,
     geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], gtx.float64],
     geofac_n2s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], gtx.float64],
     geofac_grg_x: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], gtx.float64],
@@ -130,6 +130,8 @@ def solve_nh_init(  # noqa: PLR0917 [too-many-positional-arguments]
         raise Exception("Need to initialise grid using 'grid_init' before running 'solve_nh_init'.")
 
     xp = c_lin_e.array_ns
+    rbf_vec_coeff_e = wrapper_common.merge_blocks(rbf_vec_coeff_e)
+    rbf_vec_coeff_v = wrapper_common.merge_blocks(rbf_vec_coeff_v)
     on_gpu = xp != np  # TODO(havogt): expose `on_gpu` from py2fgen
     actual_backend = wrapper_common.select_backend(
         wrapper_common.BackendIntEnum(backend), on_gpu=on_gpu

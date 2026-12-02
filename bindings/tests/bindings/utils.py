@@ -8,12 +8,15 @@
 
 
 import dataclasses
+import os
 import typing
 
 import numpy as np
 from gt4py.next.embedded.nd_array_field import NdArrayField
 
 from icon4py.model.common import field
+from icon4py.tools import py2fgen
+from icon4py.tools.py2fgen import test_utils
 
 
 try:
@@ -140,3 +143,65 @@ def compare_objects(obj1, obj2, obj_name="object"):  # noqa: PLR0911
             return False, error_message
 
     return True, None
+
+
+#: Block size used by `fortran_call`; unset means one block holding every horizontal point.
+TEST_NPROMA: int | None = int(os.environ["ICON4PY_TEST_NPROMA"]) if "ICON4PY_TEST_NPROMA" in os.environ else None
+
+
+def _to_blocked(arr, nproma: int | None, horizontal_last: bool):
+    xp = cp if cp is not None and not isinstance(arr, np.ndarray) else np
+    if horizontal_last:
+        arr = xp.moveaxis(arr, -1, 0)
+    n = arr.shape[0]
+    if n == 0:
+        return xp.zeros((0, *arr.shape[1:], 1), dtype=arr.dtype, order="F")
+    p = n if nproma is None else nproma
+    nblk = max(1, -(-n // p))
+    padded = xp.zeros((p * nblk, *arr.shape[1:]), dtype=arr.dtype, order="F")
+    padded[:n] = arr
+    blocked = xp.moveaxis(padded.reshape((p, nblk, *arr.shape[1:]), order="F"), 1, -1)
+    if horizontal_last:
+        blocked = xp.moveaxis(blocked, 0, -2)
+    return xp.asfortranarray(blocked)
+
+
+def _from_blocked(blocked, out, horizontal_last: bool) -> None:
+    xp = cp if cp is not None and not isinstance(out, np.ndarray) else np
+    if horizontal_last:
+        blocked = xp.moveaxis(blocked, -2, 0)
+        out = xp.moveaxis(out, -1, 0)
+    p, nblk = blocked.shape[0], blocked.shape[-1]
+    flat = xp.moveaxis(blocked, -1, 1).reshape((p * nblk, *blocked.shape[1:-1]), order="F")
+    out[...] = flat[: out.shape[0]]
+
+
+def fortran_call(fun, nproma: int | None = None):
+    """
+    Call an exported function the way ICON does: horizontal arrays carry a trailing block dimension.
+
+    Array arguments with one dimension less than the parameter's rank are blocked with block size
+    `nproma` (default `TEST_NPROMA`) before the call and copied back afterwards.
+    """
+    nproma = TEST_NPROMA if nproma is None else nproma
+
+    def call(ffi, perf_counters=None, **kwargs):
+        blocked_pairs = []
+        for name, value in list(kwargs.items()):
+            desc = fun.param_descriptors.get(name)
+            if not isinstance(desc, py2fgen.ArrayParamDescriptor) or value is None:
+                continue
+            arr = py2fgen.as_array(ffi, value)
+            if arr is None or arr.ndim != desc.rank - 1:
+                continue
+            horizontal_last = name.startswith("rbf_vec_coeff")
+            blocked = _to_blocked(arr, nproma, horizontal_last)
+            blocked_pairs.append((blocked, arr, horizontal_last))
+            kwargs[name] = test_utils.array_to_array_info(blocked, ffi=ffi)
+        try:
+            return fun(ffi=ffi, perf_counters=perf_counters, **kwargs)
+        finally:
+            for blocked, arr, horizontal_last in blocked_pairs:
+                _from_blocked(blocked, arr, horizontal_last)
+
+    return call

@@ -20,6 +20,8 @@ from icon4py.bindings import (
 from icon4py.model.common import dimension as dims
 from icon4py.tools.py2fgen import test_utils
 
+from . import utils
+
 
 def _grid_init_kwargs(grid_savepoint, experiment, *, parallel_arrays, comm_id):
     """Build the kwargs dict for ``grid_wrapper.grid_init`` from savepoint data."""
@@ -128,7 +130,7 @@ def grid_init(grid_savepoint, experiment):
         "e_owner_mask": test_utils.array_to_array_info(_dummy_bool),
         "v_owner_mask": test_utils.array_to_array_info(_dummy_bool),
     }
-    grid_wrapper.grid_init(
+    utils.fortran_call(grid_wrapper.grid_init)(
         cffi.FFI(),
         perf_counters=None,
         **_grid_init_kwargs(
@@ -166,7 +168,7 @@ def test_grid_init_calls_decomposition_helpers_with_kwargs(grid_savepoint, exper
         ) as mock_pgdi,
     ):
         mock_cd.return_value = (mock.MagicMock(), mock.MagicMock(), mock.MagicMock())
-        grid_wrapper.grid_init(cffi.FFI(), perf_counters=None, **kwargs)
+        utils.fortran_call(grid_wrapper.grid_init)(cffi.FFI(), perf_counters=None, **kwargs)
 
     mock_cd.assert_called_once()
     assert mock_cd.call_args.args == ()

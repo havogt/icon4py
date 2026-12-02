@@ -66,7 +66,7 @@ class DiffusionGranule:
 granule: DiffusionGranule | None = None
 
 
-@icon4py_export.export
+@icon4py_export.export_init
 def diffusion_init(  # noqa: PLR0917 [too-many-positional-arguments]
     theta_ref_mc: fa.CellKField[wpfloat],
     wgtfac_c: gtx.Field[gtx.Dims[dims.CellDim, dims.KHalfDim], gtx.float64],
@@ -76,7 +76,7 @@ def diffusion_init(  # noqa: PLR0917 [too-many-positional-arguments]
     geofac_grg_y: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], gtx.float64],
     geofac_n2s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], gtx.float64],
     nudgecoeff_e: fa.EdgeField[wpfloat],
-    rbf_vec_coeff_v: wrapper_common.Float64Array3D,
+    rbf_vec_coeff_v: wrapper_common.Float64Array4D,
     zd_cellidx: wrapper_common.OptionalInt32Array2D,
     zd_vertidx: wrapper_common.OptionalInt32Array2D,
     zd_intcoef: wrapper_common.OptionalFloat64Array2D,
@@ -114,6 +114,7 @@ def diffusion_init(  # noqa: PLR0917 [too-many-positional-arguments]
         )
 
     xp = theta_ref_mc.array_ns
+    rbf_vec_coeff_v = wrapper_common.merge_blocks(rbf_vec_coeff_v)
     on_gpu = xp != np  # TODO(havogt): expose `on_gpu` from py2fgen
     actual_backend = wrapper_common.select_backend(
         wrapper_common.BackendIntEnum(backend), on_gpu=on_gpu

@@ -149,7 +149,7 @@ def test_diffusion_wrapper_granule_inputs(  # noqa: PLR0917 [too-many-positional
     with mock.patch(
         "icon4py.model.atmosphere.diffusion.diffusion.Diffusion.__init__", return_value=None
     ) as mock_init:
-        diffusion_wrapper.diffusion_init(
+        utils.fortran_call(diffusion_wrapper.diffusion_init)(
             ffi=cffi.FFI(),
             perf_counters=None,
             theta_ref_mc=theta_ref_mc,
@@ -239,7 +239,7 @@ def test_diffusion_wrapper_granule_inputs(  # noqa: PLR0917 [too-many-positional
 
     # --- Mock and Test Diffusion.run ---
     with mock.patch("icon4py.model.atmosphere.diffusion.diffusion.Diffusion.run") as mock_run:
-        diffusion_wrapper.diffusion_run(
+        utils.fortran_call(diffusion_wrapper.diffusion_run)(
             ffi=cffi.FFI(),
             perf_counters=None,
             w=w,
@@ -344,7 +344,7 @@ def test_diffusion_wrapper_single_step(  # noqa: PLR0917 [too-many-positional-ar
 
     ffi = cffi.FFI()
     # Call diffusion_init
-    diffusion_wrapper.diffusion_init(
+    utils.fortran_call(diffusion_wrapper.diffusion_init)(
         ffi=ffi,
         perf_counters=None,
         theta_ref_mc=theta_ref_mc,
@@ -389,7 +389,7 @@ def test_diffusion_wrapper_single_step(  # noqa: PLR0917 [too-many-positional-ar
     )
 
     # Call diffusion_run
-    diffusion_wrapper.diffusion_run(
+    utils.fortran_call(diffusion_wrapper.diffusion_run)(
         ffi=ffi,
         perf_counters=None,
         w=w,

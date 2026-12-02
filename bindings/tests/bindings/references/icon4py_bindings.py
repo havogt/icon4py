@@ -30,30 +30,39 @@ def diffusion_init_wrapper(
     theta_ref_mc,
     theta_ref_mc_size_0,
     theta_ref_mc_size_1,
+    theta_ref_mc_size_2,
     wgtfac_c,
     wgtfac_c_size_0,
     wgtfac_c_size_1,
+    wgtfac_c_size_2,
     e_bln_c_s,
     e_bln_c_s_size_0,
     e_bln_c_s_size_1,
+    e_bln_c_s_size_2,
     geofac_div,
     geofac_div_size_0,
     geofac_div_size_1,
+    geofac_div_size_2,
     geofac_grg_x,
     geofac_grg_x_size_0,
     geofac_grg_x_size_1,
+    geofac_grg_x_size_2,
     geofac_grg_y,
     geofac_grg_y_size_0,
     geofac_grg_y_size_1,
+    geofac_grg_y_size_2,
     geofac_n2s,
     geofac_n2s_size_0,
     geofac_n2s_size_1,
+    geofac_n2s_size_2,
     nudgecoeff_e,
     nudgecoeff_e_size_0,
+    nudgecoeff_e_size_1,
     rbf_vec_coeff_v,
     rbf_vec_coeff_v_size_0,
     rbf_vec_coeff_v_size_1,
     rbf_vec_coeff_v_size_2,
+    rbf_vec_coeff_v_size_3,
     zd_cellidx,
     zd_cellidx_size_0,
     zd_cellidx_size_1,
@@ -109,6 +118,7 @@ def diffusion_init_wrapper(
                 (
                     theta_ref_mc_size_0,
                     theta_ref_mc_size_1,
+                    theta_ref_mc_size_2,
                 ),
                 on_gpu,
                 False,
@@ -119,6 +129,7 @@ def diffusion_init_wrapper(
                 (
                     wgtfac_c_size_0,
                     wgtfac_c_size_1,
+                    wgtfac_c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -129,6 +140,7 @@ def diffusion_init_wrapper(
                 (
                     e_bln_c_s_size_0,
                     e_bln_c_s_size_1,
+                    e_bln_c_s_size_2,
                 ),
                 on_gpu,
                 False,
@@ -139,6 +151,7 @@ def diffusion_init_wrapper(
                 (
                     geofac_div_size_0,
                     geofac_div_size_1,
+                    geofac_div_size_2,
                 ),
                 on_gpu,
                 False,
@@ -149,6 +162,7 @@ def diffusion_init_wrapper(
                 (
                     geofac_grg_x_size_0,
                     geofac_grg_x_size_1,
+                    geofac_grg_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -159,6 +173,7 @@ def diffusion_init_wrapper(
                 (
                     geofac_grg_y_size_0,
                     geofac_grg_y_size_1,
+                    geofac_grg_y_size_2,
                 ),
                 on_gpu,
                 False,
@@ -169,12 +184,21 @@ def diffusion_init_wrapper(
                 (
                     geofac_n2s_size_0,
                     geofac_n2s_size_1,
+                    geofac_n2s_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            nudgecoeff_e = (nudgecoeff_e, (nudgecoeff_e_size_0,), on_gpu, False)
+            nudgecoeff_e = (
+                nudgecoeff_e,
+                (
+                    nudgecoeff_e_size_0,
+                    nudgecoeff_e_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             rbf_vec_coeff_v = (
                 rbf_vec_coeff_v,
@@ -182,6 +206,7 @@ def diffusion_init_wrapper(
                     rbf_vec_coeff_v_size_0,
                     rbf_vec_coeff_v_size_1,
                     rbf_vec_coeff_v_size_2,
+                    rbf_vec_coeff_v_size_3,
                 ),
                 on_gpu,
                 False,
@@ -500,30 +525,39 @@ def diffusion_run_wrapper(
     w,
     w_size_0,
     w_size_1,
+    w_size_2,
     vn,
     vn_size_0,
     vn_size_1,
+    vn_size_2,
     exner,
     exner_size_0,
     exner_size_1,
+    exner_size_2,
     theta_v,
     theta_v_size_0,
     theta_v_size_1,
+    theta_v_size_2,
     rho,
     rho_size_0,
     rho_size_1,
+    rho_size_2,
     hdef_ic,
     hdef_ic_size_0,
     hdef_ic_size_1,
+    hdef_ic_size_2,
     div_ic,
     div_ic_size_0,
     div_ic_size_1,
+    div_ic_size_2,
     dwdx,
     dwdx_size_0,
     dwdx_size_1,
+    dwdx_size_2,
     dwdy,
     dwdy_size_0,
     dwdy_size_1,
+    dwdy_size_2,
     dtime,
     linit,
     on_gpu,
@@ -544,6 +578,7 @@ def diffusion_run_wrapper(
                 (
                     w_size_0,
                     w_size_1,
+                    w_size_2,
                 ),
                 on_gpu,
                 False,
@@ -554,6 +589,7 @@ def diffusion_run_wrapper(
                 (
                     vn_size_0,
                     vn_size_1,
+                    vn_size_2,
                 ),
                 on_gpu,
                 False,
@@ -564,6 +600,7 @@ def diffusion_run_wrapper(
                 (
                     exner_size_0,
                     exner_size_1,
+                    exner_size_2,
                 ),
                 on_gpu,
                 False,
@@ -574,6 +611,7 @@ def diffusion_run_wrapper(
                 (
                     theta_v_size_0,
                     theta_v_size_1,
+                    theta_v_size_2,
                 ),
                 on_gpu,
                 False,
@@ -584,6 +622,7 @@ def diffusion_run_wrapper(
                 (
                     rho_size_0,
                     rho_size_1,
+                    rho_size_2,
                 ),
                 on_gpu,
                 False,
@@ -594,6 +633,7 @@ def diffusion_run_wrapper(
                 (
                     hdef_ic_size_0,
                     hdef_ic_size_1,
+                    hdef_ic_size_2,
                 ),
                 on_gpu,
                 True,
@@ -604,6 +644,7 @@ def diffusion_run_wrapper(
                 (
                     div_ic_size_0,
                     div_ic_size_1,
+                    div_ic_size_2,
                 ),
                 on_gpu,
                 True,
@@ -614,6 +655,7 @@ def diffusion_run_wrapper(
                 (
                     dwdx_size_0,
                     dwdx_size_1,
+                    dwdx_size_2,
                 ),
                 on_gpu,
                 True,
@@ -624,6 +666,7 @@ def diffusion_run_wrapper(
                 (
                     dwdy_size_0,
                     dwdy_size_1,
+                    dwdy_size_2,
                 ),
                 on_gpu,
                 True,
@@ -798,36 +841,48 @@ def grid_init_wrapper(
     c2e,
     c2e_size_0,
     c2e_size_1,
+    c2e_size_2,
     e2c,
     e2c_size_0,
     e2c_size_1,
+    e2c_size_2,
     c2e2c,
     c2e2c_size_0,
     c2e2c_size_1,
+    c2e2c_size_2,
     e2c2e,
     e2c2e_size_0,
     e2c2e_size_1,
+    e2c2e_size_2,
     e2v,
     e2v_size_0,
     e2v_size_1,
+    e2v_size_2,
     v2e,
     v2e_size_0,
     v2e_size_1,
+    v2e_size_2,
     v2c,
     v2c_size_0,
     v2c_size_1,
+    v2c_size_2,
     e2c2v,
     e2c2v_size_0,
     e2c2v_size_1,
+    e2c2v_size_2,
     c2v,
     c2v_size_0,
     c2v_size_1,
+    c2v_size_2,
     c_owner_mask,
     c_owner_mask_size_0,
+    c_owner_mask_size_1,
     e_owner_mask,
     e_owner_mask_size_0,
+    e_owner_mask_size_1,
     v_owner_mask,
     v_owner_mask_size_0,
+    v_owner_mask_size_1,
     c_glb_index,
     c_glb_index_size_0,
     e_glb_index,
@@ -836,54 +891,75 @@ def grid_init_wrapper(
     v_glb_index_size_0,
     tangent_orientation,
     tangent_orientation_size_0,
+    tangent_orientation_size_1,
     inverse_primal_edge_lengths,
     inverse_primal_edge_lengths_size_0,
+    inverse_primal_edge_lengths_size_1,
     inv_dual_edge_length,
     inv_dual_edge_length_size_0,
+    inv_dual_edge_length_size_1,
     inv_vert_vert_length,
     inv_vert_vert_length_size_0,
+    inv_vert_vert_length_size_1,
     edge_areas,
     edge_areas_size_0,
+    edge_areas_size_1,
     f_e,
     f_e_size_0,
+    f_e_size_1,
     cell_center_lat,
     cell_center_lat_size_0,
+    cell_center_lat_size_1,
     cell_center_lon,
     cell_center_lon_size_0,
+    cell_center_lon_size_1,
     cell_areas,
     cell_areas_size_0,
+    cell_areas_size_1,
     primal_normal_vert_x,
     primal_normal_vert_x_size_0,
     primal_normal_vert_x_size_1,
+    primal_normal_vert_x_size_2,
     primal_normal_vert_y,
     primal_normal_vert_y_size_0,
     primal_normal_vert_y_size_1,
+    primal_normal_vert_y_size_2,
     dual_normal_vert_x,
     dual_normal_vert_x_size_0,
     dual_normal_vert_x_size_1,
+    dual_normal_vert_x_size_2,
     dual_normal_vert_y,
     dual_normal_vert_y_size_0,
     dual_normal_vert_y_size_1,
+    dual_normal_vert_y_size_2,
     primal_normal_cell_x,
     primal_normal_cell_x_size_0,
     primal_normal_cell_x_size_1,
+    primal_normal_cell_x_size_2,
     primal_normal_cell_y,
     primal_normal_cell_y_size_0,
     primal_normal_cell_y_size_1,
+    primal_normal_cell_y_size_2,
     dual_normal_cell_x,
     dual_normal_cell_x_size_0,
     dual_normal_cell_x_size_1,
+    dual_normal_cell_x_size_2,
     dual_normal_cell_y,
     dual_normal_cell_y_size_0,
     dual_normal_cell_y_size_1,
+    dual_normal_cell_y_size_2,
     edge_center_lat,
     edge_center_lat_size_0,
+    edge_center_lat_size_1,
     edge_center_lon,
     edge_center_lon_size_0,
+    edge_center_lon_size_1,
     primal_normal_x,
     primal_normal_x_size_0,
+    primal_normal_x_size_1,
     primal_normal_y,
     primal_normal_y_size_0,
+    primal_normal_y_size_1,
     vct_a,
     vct_a_size_0,
     lowest_layer_thickness,
@@ -929,6 +1005,7 @@ def grid_init_wrapper(
                 (
                     c2e_size_0,
                     c2e_size_1,
+                    c2e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -939,6 +1016,7 @@ def grid_init_wrapper(
                 (
                     e2c_size_0,
                     e2c_size_1,
+                    e2c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -949,6 +1027,7 @@ def grid_init_wrapper(
                 (
                     c2e2c_size_0,
                     c2e2c_size_1,
+                    c2e2c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -959,6 +1038,7 @@ def grid_init_wrapper(
                 (
                     e2c2e_size_0,
                     e2c2e_size_1,
+                    e2c2e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -969,6 +1049,7 @@ def grid_init_wrapper(
                 (
                     e2v_size_0,
                     e2v_size_1,
+                    e2v_size_2,
                 ),
                 on_gpu,
                 False,
@@ -979,6 +1060,7 @@ def grid_init_wrapper(
                 (
                     v2e_size_0,
                     v2e_size_1,
+                    v2e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -989,6 +1071,7 @@ def grid_init_wrapper(
                 (
                     v2c_size_0,
                     v2c_size_1,
+                    v2c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -999,6 +1082,7 @@ def grid_init_wrapper(
                 (
                     e2c2v_size_0,
                     e2c2v_size_1,
+                    e2c2v_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1009,16 +1093,41 @@ def grid_init_wrapper(
                 (
                     c2v_size_0,
                     c2v_size_1,
+                    c2v_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            c_owner_mask = (c_owner_mask, (c_owner_mask_size_0,), False, False)
+            c_owner_mask = (
+                c_owner_mask,
+                (
+                    c_owner_mask_size_0,
+                    c_owner_mask_size_1,
+                ),
+                False,
+                False,
+            )
 
-            e_owner_mask = (e_owner_mask, (e_owner_mask_size_0,), False, False)
+            e_owner_mask = (
+                e_owner_mask,
+                (
+                    e_owner_mask_size_0,
+                    e_owner_mask_size_1,
+                ),
+                False,
+                False,
+            )
 
-            v_owner_mask = (v_owner_mask, (v_owner_mask_size_0,), False, False)
+            v_owner_mask = (
+                v_owner_mask,
+                (
+                    v_owner_mask_size_0,
+                    v_owner_mask_size_1,
+                ),
+                False,
+                False,
+            )
 
             c_glb_index = (c_glb_index, (c_glb_index_size_0,), False, False)
 
@@ -1028,47 +1137,100 @@ def grid_init_wrapper(
 
             tangent_orientation = (
                 tangent_orientation,
-                (tangent_orientation_size_0,),
+                (
+                    tangent_orientation_size_0,
+                    tangent_orientation_size_1,
+                ),
                 on_gpu,
                 False,
             )
 
             inverse_primal_edge_lengths = (
                 inverse_primal_edge_lengths,
-                (inverse_primal_edge_lengths_size_0,),
+                (
+                    inverse_primal_edge_lengths_size_0,
+                    inverse_primal_edge_lengths_size_1,
+                ),
                 on_gpu,
                 False,
             )
 
             inv_dual_edge_length = (
                 inv_dual_edge_length,
-                (inv_dual_edge_length_size_0,),
+                (
+                    inv_dual_edge_length_size_0,
+                    inv_dual_edge_length_size_1,
+                ),
                 on_gpu,
                 False,
             )
 
             inv_vert_vert_length = (
                 inv_vert_vert_length,
-                (inv_vert_vert_length_size_0,),
+                (
+                    inv_vert_vert_length_size_0,
+                    inv_vert_vert_length_size_1,
+                ),
                 on_gpu,
                 False,
             )
 
-            edge_areas = (edge_areas, (edge_areas_size_0,), on_gpu, False)
+            edge_areas = (
+                edge_areas,
+                (
+                    edge_areas_size_0,
+                    edge_areas_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            f_e = (f_e, (f_e_size_0,), on_gpu, False)
+            f_e = (
+                f_e,
+                (
+                    f_e_size_0,
+                    f_e_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            cell_center_lat = (cell_center_lat, (cell_center_lat_size_0,), on_gpu, False)
+            cell_center_lat = (
+                cell_center_lat,
+                (
+                    cell_center_lat_size_0,
+                    cell_center_lat_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            cell_center_lon = (cell_center_lon, (cell_center_lon_size_0,), on_gpu, False)
+            cell_center_lon = (
+                cell_center_lon,
+                (
+                    cell_center_lon_size_0,
+                    cell_center_lon_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            cell_areas = (cell_areas, (cell_areas_size_0,), on_gpu, False)
+            cell_areas = (
+                cell_areas,
+                (
+                    cell_areas_size_0,
+                    cell_areas_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             primal_normal_vert_x = (
                 primal_normal_vert_x,
                 (
                     primal_normal_vert_x_size_0,
                     primal_normal_vert_x_size_1,
+                    primal_normal_vert_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1079,6 +1241,7 @@ def grid_init_wrapper(
                 (
                     primal_normal_vert_y_size_0,
                     primal_normal_vert_y_size_1,
+                    primal_normal_vert_y_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1089,6 +1252,7 @@ def grid_init_wrapper(
                 (
                     dual_normal_vert_x_size_0,
                     dual_normal_vert_x_size_1,
+                    dual_normal_vert_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1099,6 +1263,7 @@ def grid_init_wrapper(
                 (
                     dual_normal_vert_y_size_0,
                     dual_normal_vert_y_size_1,
+                    dual_normal_vert_y_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1109,6 +1274,7 @@ def grid_init_wrapper(
                 (
                     primal_normal_cell_x_size_0,
                     primal_normal_cell_x_size_1,
+                    primal_normal_cell_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1119,6 +1285,7 @@ def grid_init_wrapper(
                 (
                     primal_normal_cell_y_size_0,
                     primal_normal_cell_y_size_1,
+                    primal_normal_cell_y_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1129,6 +1296,7 @@ def grid_init_wrapper(
                 (
                     dual_normal_cell_x_size_0,
                     dual_normal_cell_x_size_1,
+                    dual_normal_cell_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -1139,18 +1307,51 @@ def grid_init_wrapper(
                 (
                     dual_normal_cell_y_size_0,
                     dual_normal_cell_y_size_1,
+                    dual_normal_cell_y_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            edge_center_lat = (edge_center_lat, (edge_center_lat_size_0,), on_gpu, False)
+            edge_center_lat = (
+                edge_center_lat,
+                (
+                    edge_center_lat_size_0,
+                    edge_center_lat_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            edge_center_lon = (edge_center_lon, (edge_center_lon_size_0,), on_gpu, False)
+            edge_center_lon = (
+                edge_center_lon,
+                (
+                    edge_center_lon_size_0,
+                    edge_center_lon_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            primal_normal_x = (primal_normal_x, (primal_normal_x_size_0,), on_gpu, False)
+            primal_normal_x = (
+                primal_normal_x,
+                (
+                    primal_normal_x_size_0,
+                    primal_normal_x_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            primal_normal_y = (primal_normal_y, (primal_normal_y_size_0,), on_gpu, False)
+            primal_normal_y = (
+                primal_normal_y,
+                (
+                    primal_normal_y_size_0,
+                    primal_normal_y_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             vct_a = (vct_a, (vct_a_size_0,), on_gpu, False)
 
@@ -1871,107 +2072,141 @@ def solve_nh_init_wrapper(
     c_lin_e,
     c_lin_e_size_0,
     c_lin_e_size_1,
+    c_lin_e_size_2,
     c_intp,
     c_intp_size_0,
     c_intp_size_1,
+    c_intp_size_2,
     e_flx_avg,
     e_flx_avg_size_0,
     e_flx_avg_size_1,
+    e_flx_avg_size_2,
     geofac_grdiv,
     geofac_grdiv_size_0,
     geofac_grdiv_size_1,
+    geofac_grdiv_size_2,
     geofac_rot,
     geofac_rot_size_0,
     geofac_rot_size_1,
+    geofac_rot_size_2,
     pos_on_tplane_e_1,
     pos_on_tplane_e_1_size_0,
     pos_on_tplane_e_1_size_1,
+    pos_on_tplane_e_1_size_2,
     pos_on_tplane_e_2,
     pos_on_tplane_e_2_size_0,
     pos_on_tplane_e_2_size_1,
+    pos_on_tplane_e_2_size_2,
     rbf_vec_coeff_e,
     rbf_vec_coeff_e_size_0,
     rbf_vec_coeff_e_size_1,
+    rbf_vec_coeff_e_size_2,
     e_bln_c_s,
     e_bln_c_s_size_0,
     e_bln_c_s_size_1,
+    e_bln_c_s_size_2,
     rbf_vec_coeff_v,
     rbf_vec_coeff_v_size_0,
     rbf_vec_coeff_v_size_1,
     rbf_vec_coeff_v_size_2,
+    rbf_vec_coeff_v_size_3,
     geofac_div,
     geofac_div_size_0,
     geofac_div_size_1,
+    geofac_div_size_2,
     geofac_n2s,
     geofac_n2s_size_0,
     geofac_n2s_size_1,
+    geofac_n2s_size_2,
     geofac_grg_x,
     geofac_grg_x_size_0,
     geofac_grg_x_size_1,
+    geofac_grg_x_size_2,
     geofac_grg_y,
     geofac_grg_y_size_0,
     geofac_grg_y_size_1,
+    geofac_grg_y_size_2,
     nudgecoeff_e,
     nudgecoeff_e_size_0,
+    nudgecoeff_e_size_1,
     mask_prog_halo_c,
     mask_prog_halo_c_size_0,
+    mask_prog_halo_c_size_1,
     rayleigh_w,
     rayleigh_w_size_0,
     exner_exfac,
     exner_exfac_size_0,
     exner_exfac_size_1,
+    exner_exfac_size_2,
     exner_ref_mc,
     exner_ref_mc_size_0,
     exner_ref_mc_size_1,
+    exner_ref_mc_size_2,
     wgtfac_c,
     wgtfac_c_size_0,
     wgtfac_c_size_1,
+    wgtfac_c_size_2,
     wgtfacq_c,
     wgtfacq_c_size_0,
     wgtfacq_c_size_1,
+    wgtfacq_c_size_2,
     inv_ddqz_z_full,
     inv_ddqz_z_full_size_0,
     inv_ddqz_z_full_size_1,
+    inv_ddqz_z_full_size_2,
     rho_ref_mc,
     rho_ref_mc_size_0,
     rho_ref_mc_size_1,
+    rho_ref_mc_size_2,
     theta_ref_mc,
     theta_ref_mc_size_0,
     theta_ref_mc_size_1,
+    theta_ref_mc_size_2,
     vwind_expl_wgt,
     vwind_expl_wgt_size_0,
+    vwind_expl_wgt_size_1,
     d_exner_dz_ref_ic,
     d_exner_dz_ref_ic_size_0,
     d_exner_dz_ref_ic_size_1,
+    d_exner_dz_ref_ic_size_2,
     ddqz_z_half,
     ddqz_z_half_size_0,
     ddqz_z_half_size_1,
+    ddqz_z_half_size_2,
     theta_ref_ic,
     theta_ref_ic_size_0,
     theta_ref_ic_size_1,
+    theta_ref_ic_size_2,
     d2dexdz2_fac1_mc,
     d2dexdz2_fac1_mc_size_0,
     d2dexdz2_fac1_mc_size_1,
+    d2dexdz2_fac1_mc_size_2,
     d2dexdz2_fac2_mc,
     d2dexdz2_fac2_mc_size_0,
     d2dexdz2_fac2_mc_size_1,
+    d2dexdz2_fac2_mc_size_2,
     rho_ref_me,
     rho_ref_me_size_0,
     rho_ref_me_size_1,
+    rho_ref_me_size_2,
     theta_ref_me,
     theta_ref_me_size_0,
     theta_ref_me_size_1,
+    theta_ref_me_size_2,
     ddxn_z_full,
     ddxn_z_full_size_0,
     ddxn_z_full_size_1,
+    ddxn_z_full_size_2,
     zdiff_gradp,
     zdiff_gradp_size_0,
     zdiff_gradp_size_1,
     zdiff_gradp_size_2,
+    zdiff_gradp_size_3,
     vertidx_gradp,
     vertidx_gradp_size_0,
     vertidx_gradp_size_1,
     vertidx_gradp_size_2,
+    vertidx_gradp_size_3,
     pg_edgeidx,
     pg_edgeidx_size_0,
     pg_vertidx,
@@ -1981,32 +2216,42 @@ def solve_nh_init_wrapper(
     ddqz_z_full_e,
     ddqz_z_full_e_size_0,
     ddqz_z_full_e_size_1,
+    ddqz_z_full_e_size_2,
     ddxt_z_full,
     ddxt_z_full_size_0,
     ddxt_z_full_size_1,
+    ddxt_z_full_size_2,
     wgtfac_e,
     wgtfac_e_size_0,
     wgtfac_e_size_1,
+    wgtfac_e_size_2,
     wgtfacq_e,
     wgtfacq_e_size_0,
     wgtfacq_e_size_1,
+    wgtfacq_e_size_2,
     vwind_impl_wgt,
     vwind_impl_wgt_size_0,
+    vwind_impl_wgt_size_1,
     hmask_dd3d,
     hmask_dd3d_size_0,
+    hmask_dd3d_size_1,
     scalfac_dd3d,
     scalfac_dd3d_size_0,
     coeff1_dwdz,
     coeff1_dwdz_size_0,
     coeff1_dwdz_size_1,
+    coeff1_dwdz_size_2,
     coeff2_dwdz,
     coeff2_dwdz_size_0,
     coeff2_dwdz_size_1,
+    coeff2_dwdz_size_2,
     coeff_gradekin,
     coeff_gradekin_size_0,
     coeff_gradekin_size_1,
+    coeff_gradekin_size_2,
     c_owner_mask,
     c_owner_mask_size_0,
+    c_owner_mask_size_1,
     itime_scheme,
     iadv_rhotheta,
     igradp_method,
@@ -2048,6 +2293,7 @@ def solve_nh_init_wrapper(
                 (
                     c_lin_e_size_0,
                     c_lin_e_size_1,
+                    c_lin_e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2058,6 +2304,7 @@ def solve_nh_init_wrapper(
                 (
                     c_intp_size_0,
                     c_intp_size_1,
+                    c_intp_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2068,6 +2315,7 @@ def solve_nh_init_wrapper(
                 (
                     e_flx_avg_size_0,
                     e_flx_avg_size_1,
+                    e_flx_avg_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2078,6 +2326,7 @@ def solve_nh_init_wrapper(
                 (
                     geofac_grdiv_size_0,
                     geofac_grdiv_size_1,
+                    geofac_grdiv_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2088,6 +2337,7 @@ def solve_nh_init_wrapper(
                 (
                     geofac_rot_size_0,
                     geofac_rot_size_1,
+                    geofac_rot_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2098,6 +2348,7 @@ def solve_nh_init_wrapper(
                 (
                     pos_on_tplane_e_1_size_0,
                     pos_on_tplane_e_1_size_1,
+                    pos_on_tplane_e_1_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2108,6 +2359,7 @@ def solve_nh_init_wrapper(
                 (
                     pos_on_tplane_e_2_size_0,
                     pos_on_tplane_e_2_size_1,
+                    pos_on_tplane_e_2_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2118,6 +2370,7 @@ def solve_nh_init_wrapper(
                 (
                     rbf_vec_coeff_e_size_0,
                     rbf_vec_coeff_e_size_1,
+                    rbf_vec_coeff_e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2128,6 +2381,7 @@ def solve_nh_init_wrapper(
                 (
                     e_bln_c_s_size_0,
                     e_bln_c_s_size_1,
+                    e_bln_c_s_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2139,6 +2393,7 @@ def solve_nh_init_wrapper(
                     rbf_vec_coeff_v_size_0,
                     rbf_vec_coeff_v_size_1,
                     rbf_vec_coeff_v_size_2,
+                    rbf_vec_coeff_v_size_3,
                 ),
                 on_gpu,
                 False,
@@ -2149,6 +2404,7 @@ def solve_nh_init_wrapper(
                 (
                     geofac_div_size_0,
                     geofac_div_size_1,
+                    geofac_div_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2159,6 +2415,7 @@ def solve_nh_init_wrapper(
                 (
                     geofac_n2s_size_0,
                     geofac_n2s_size_1,
+                    geofac_n2s_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2169,6 +2426,7 @@ def solve_nh_init_wrapper(
                 (
                     geofac_grg_x_size_0,
                     geofac_grg_x_size_1,
+                    geofac_grg_x_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2179,14 +2437,31 @@ def solve_nh_init_wrapper(
                 (
                     geofac_grg_y_size_0,
                     geofac_grg_y_size_1,
+                    geofac_grg_y_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            nudgecoeff_e = (nudgecoeff_e, (nudgecoeff_e_size_0,), on_gpu, False)
+            nudgecoeff_e = (
+                nudgecoeff_e,
+                (
+                    nudgecoeff_e_size_0,
+                    nudgecoeff_e_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            mask_prog_halo_c = (mask_prog_halo_c, (mask_prog_halo_c_size_0,), on_gpu, False)
+            mask_prog_halo_c = (
+                mask_prog_halo_c,
+                (
+                    mask_prog_halo_c_size_0,
+                    mask_prog_halo_c_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             rayleigh_w = (rayleigh_w, (rayleigh_w_size_0,), on_gpu, False)
 
@@ -2195,6 +2470,7 @@ def solve_nh_init_wrapper(
                 (
                     exner_exfac_size_0,
                     exner_exfac_size_1,
+                    exner_exfac_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2205,6 +2481,7 @@ def solve_nh_init_wrapper(
                 (
                     exner_ref_mc_size_0,
                     exner_ref_mc_size_1,
+                    exner_ref_mc_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2215,6 +2492,7 @@ def solve_nh_init_wrapper(
                 (
                     wgtfac_c_size_0,
                     wgtfac_c_size_1,
+                    wgtfac_c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2225,6 +2503,7 @@ def solve_nh_init_wrapper(
                 (
                     wgtfacq_c_size_0,
                     wgtfacq_c_size_1,
+                    wgtfacq_c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2235,6 +2514,7 @@ def solve_nh_init_wrapper(
                 (
                     inv_ddqz_z_full_size_0,
                     inv_ddqz_z_full_size_1,
+                    inv_ddqz_z_full_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2245,6 +2525,7 @@ def solve_nh_init_wrapper(
                 (
                     rho_ref_mc_size_0,
                     rho_ref_mc_size_1,
+                    rho_ref_mc_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2255,18 +2536,28 @@ def solve_nh_init_wrapper(
                 (
                     theta_ref_mc_size_0,
                     theta_ref_mc_size_1,
+                    theta_ref_mc_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            vwind_expl_wgt = (vwind_expl_wgt, (vwind_expl_wgt_size_0,), on_gpu, False)
+            vwind_expl_wgt = (
+                vwind_expl_wgt,
+                (
+                    vwind_expl_wgt_size_0,
+                    vwind_expl_wgt_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             d_exner_dz_ref_ic = (
                 d_exner_dz_ref_ic,
                 (
                     d_exner_dz_ref_ic_size_0,
                     d_exner_dz_ref_ic_size_1,
+                    d_exner_dz_ref_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2277,6 +2568,7 @@ def solve_nh_init_wrapper(
                 (
                     ddqz_z_half_size_0,
                     ddqz_z_half_size_1,
+                    ddqz_z_half_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2287,6 +2579,7 @@ def solve_nh_init_wrapper(
                 (
                     theta_ref_ic_size_0,
                     theta_ref_ic_size_1,
+                    theta_ref_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2297,6 +2590,7 @@ def solve_nh_init_wrapper(
                 (
                     d2dexdz2_fac1_mc_size_0,
                     d2dexdz2_fac1_mc_size_1,
+                    d2dexdz2_fac1_mc_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2307,6 +2601,7 @@ def solve_nh_init_wrapper(
                 (
                     d2dexdz2_fac2_mc_size_0,
                     d2dexdz2_fac2_mc_size_1,
+                    d2dexdz2_fac2_mc_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2317,6 +2612,7 @@ def solve_nh_init_wrapper(
                 (
                     rho_ref_me_size_0,
                     rho_ref_me_size_1,
+                    rho_ref_me_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2327,6 +2623,7 @@ def solve_nh_init_wrapper(
                 (
                     theta_ref_me_size_0,
                     theta_ref_me_size_1,
+                    theta_ref_me_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2337,6 +2634,7 @@ def solve_nh_init_wrapper(
                 (
                     ddxn_z_full_size_0,
                     ddxn_z_full_size_1,
+                    ddxn_z_full_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2348,6 +2646,7 @@ def solve_nh_init_wrapper(
                     zdiff_gradp_size_0,
                     zdiff_gradp_size_1,
                     zdiff_gradp_size_2,
+                    zdiff_gradp_size_3,
                 ),
                 on_gpu,
                 False,
@@ -2359,6 +2658,7 @@ def solve_nh_init_wrapper(
                     vertidx_gradp_size_0,
                     vertidx_gradp_size_1,
                     vertidx_gradp_size_2,
+                    vertidx_gradp_size_3,
                 ),
                 on_gpu,
                 False,
@@ -2375,6 +2675,7 @@ def solve_nh_init_wrapper(
                 (
                     ddqz_z_full_e_size_0,
                     ddqz_z_full_e_size_1,
+                    ddqz_z_full_e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2385,6 +2686,7 @@ def solve_nh_init_wrapper(
                 (
                     ddxt_z_full_size_0,
                     ddxt_z_full_size_1,
+                    ddxt_z_full_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2395,6 +2697,7 @@ def solve_nh_init_wrapper(
                 (
                     wgtfac_e_size_0,
                     wgtfac_e_size_1,
+                    wgtfac_e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2405,14 +2708,31 @@ def solve_nh_init_wrapper(
                 (
                     wgtfacq_e_size_0,
                     wgtfacq_e_size_1,
+                    wgtfacq_e_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            vwind_impl_wgt = (vwind_impl_wgt, (vwind_impl_wgt_size_0,), on_gpu, False)
+            vwind_impl_wgt = (
+                vwind_impl_wgt,
+                (
+                    vwind_impl_wgt_size_0,
+                    vwind_impl_wgt_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
-            hmask_dd3d = (hmask_dd3d, (hmask_dd3d_size_0,), on_gpu, False)
+            hmask_dd3d = (
+                hmask_dd3d,
+                (
+                    hmask_dd3d_size_0,
+                    hmask_dd3d_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             scalfac_dd3d = (scalfac_dd3d, (scalfac_dd3d_size_0,), on_gpu, False)
 
@@ -2421,6 +2741,7 @@ def solve_nh_init_wrapper(
                 (
                     coeff1_dwdz_size_0,
                     coeff1_dwdz_size_1,
+                    coeff1_dwdz_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2431,6 +2752,7 @@ def solve_nh_init_wrapper(
                 (
                     coeff2_dwdz_size_0,
                     coeff2_dwdz_size_1,
+                    coeff2_dwdz_size_2,
                 ),
                 on_gpu,
                 False,
@@ -2441,12 +2763,21 @@ def solve_nh_init_wrapper(
                 (
                     coeff_gradekin_size_0,
                     coeff_gradekin_size_1,
+                    coeff_gradekin_size_2,
                 ),
                 on_gpu,
                 False,
             )
 
-            c_owner_mask = (c_owner_mask, (c_owner_mask_size_0,), on_gpu, False)
+            c_owner_mask = (
+                c_owner_mask,
+                (
+                    c_owner_mask_size_0,
+                    c_owner_mask_size_1,
+                ),
+                on_gpu,
+                False,
+            )
 
             if __debug__:
                 if runtime_config.PROFILING:
@@ -3302,108 +3633,143 @@ def solve_nh_run_wrapper(
     rho_now,
     rho_now_size_0,
     rho_now_size_1,
+    rho_now_size_2,
     rho_new,
     rho_new_size_0,
     rho_new_size_1,
+    rho_new_size_2,
     exner_now,
     exner_now_size_0,
     exner_now_size_1,
+    exner_now_size_2,
     exner_new,
     exner_new_size_0,
     exner_new_size_1,
+    exner_new_size_2,
     w_now,
     w_now_size_0,
     w_now_size_1,
+    w_now_size_2,
     w_new,
     w_new_size_0,
     w_new_size_1,
+    w_new_size_2,
     theta_v_now,
     theta_v_now_size_0,
     theta_v_now_size_1,
+    theta_v_now_size_2,
     theta_v_new,
     theta_v_new_size_0,
     theta_v_new_size_1,
+    theta_v_new_size_2,
     vn_now,
     vn_now_size_0,
     vn_now_size_1,
+    vn_now_size_2,
     vn_new,
     vn_new_size_0,
     vn_new_size_1,
+    vn_new_size_2,
     w_concorr_c,
     w_concorr_c_size_0,
     w_concorr_c_size_1,
+    w_concorr_c_size_2,
     ddt_vn_apc_ntl1,
     ddt_vn_apc_ntl1_size_0,
     ddt_vn_apc_ntl1_size_1,
+    ddt_vn_apc_ntl1_size_2,
     ddt_vn_apc_ntl2,
     ddt_vn_apc_ntl2_size_0,
     ddt_vn_apc_ntl2_size_1,
+    ddt_vn_apc_ntl2_size_2,
     ddt_w_adv_ntl1,
     ddt_w_adv_ntl1_size_0,
     ddt_w_adv_ntl1_size_1,
+    ddt_w_adv_ntl1_size_2,
     ddt_w_adv_ntl2,
     ddt_w_adv_ntl2_size_0,
     ddt_w_adv_ntl2_size_1,
+    ddt_w_adv_ntl2_size_2,
     theta_v_ic,
     theta_v_ic_size_0,
     theta_v_ic_size_1,
+    theta_v_ic_size_2,
     rho_ic,
     rho_ic_size_0,
     rho_ic_size_1,
+    rho_ic_size_2,
     exner_pr,
     exner_pr_size_0,
     exner_pr_size_1,
+    exner_pr_size_2,
     exner_dyn_incr,
     exner_dyn_incr_size_0,
     exner_dyn_incr_size_1,
+    exner_dyn_incr_size_2,
     ddt_exner_phy,
     ddt_exner_phy_size_0,
     ddt_exner_phy_size_1,
+    ddt_exner_phy_size_2,
     grf_tend_rho,
     grf_tend_rho_size_0,
     grf_tend_rho_size_1,
+    grf_tend_rho_size_2,
     grf_tend_thv,
     grf_tend_thv_size_0,
     grf_tend_thv_size_1,
+    grf_tend_thv_size_2,
     grf_tend_w,
     grf_tend_w_size_0,
     grf_tend_w_size_1,
+    grf_tend_w_size_2,
     mass_fl_e,
     mass_fl_e_size_0,
     mass_fl_e_size_1,
+    mass_fl_e_size_2,
     ddt_vn_phy,
     ddt_vn_phy_size_0,
     ddt_vn_phy_size_1,
+    ddt_vn_phy_size_2,
     grf_tend_vn,
     grf_tend_vn_size_0,
     grf_tend_vn_size_1,
+    grf_tend_vn_size_2,
     vn_ie,
     vn_ie_size_0,
     vn_ie_size_1,
+    vn_ie_size_2,
     vt,
     vt_size_0,
     vt_size_1,
+    vt_size_2,
     vn_incr,
     vn_incr_size_0,
     vn_incr_size_1,
+    vn_incr_size_2,
     rho_incr,
     rho_incr_size_0,
     rho_incr_size_1,
+    rho_incr_size_2,
     exner_incr,
     exner_incr_size_0,
     exner_incr_size_1,
+    exner_incr_size_2,
     mass_flx_me,
     mass_flx_me_size_0,
     mass_flx_me_size_1,
+    mass_flx_me_size_2,
     mass_flx_ic,
     mass_flx_ic_size_0,
     mass_flx_ic_size_1,
+    mass_flx_ic_size_2,
     vol_flx_ic,
     vol_flx_ic_size_0,
     vol_flx_ic_size_1,
+    vol_flx_ic_size_2,
     vn_traj,
     vn_traj_size_0,
     vn_traj_size_1,
+    vn_traj_size_2,
     dtime,
     max_vcfl_size1_array,
     max_vcfl_size1_array_size_0,
@@ -3432,6 +3798,7 @@ def solve_nh_run_wrapper(
                 (
                     rho_now_size_0,
                     rho_now_size_1,
+                    rho_now_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3442,6 +3809,7 @@ def solve_nh_run_wrapper(
                 (
                     rho_new_size_0,
                     rho_new_size_1,
+                    rho_new_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3452,6 +3820,7 @@ def solve_nh_run_wrapper(
                 (
                     exner_now_size_0,
                     exner_now_size_1,
+                    exner_now_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3462,6 +3831,7 @@ def solve_nh_run_wrapper(
                 (
                     exner_new_size_0,
                     exner_new_size_1,
+                    exner_new_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3472,6 +3842,7 @@ def solve_nh_run_wrapper(
                 (
                     w_now_size_0,
                     w_now_size_1,
+                    w_now_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3482,6 +3853,7 @@ def solve_nh_run_wrapper(
                 (
                     w_new_size_0,
                     w_new_size_1,
+                    w_new_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3492,6 +3864,7 @@ def solve_nh_run_wrapper(
                 (
                     theta_v_now_size_0,
                     theta_v_now_size_1,
+                    theta_v_now_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3502,6 +3875,7 @@ def solve_nh_run_wrapper(
                 (
                     theta_v_new_size_0,
                     theta_v_new_size_1,
+                    theta_v_new_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3512,6 +3886,7 @@ def solve_nh_run_wrapper(
                 (
                     vn_now_size_0,
                     vn_now_size_1,
+                    vn_now_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3522,6 +3897,7 @@ def solve_nh_run_wrapper(
                 (
                     vn_new_size_0,
                     vn_new_size_1,
+                    vn_new_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3532,6 +3908,7 @@ def solve_nh_run_wrapper(
                 (
                     w_concorr_c_size_0,
                     w_concorr_c_size_1,
+                    w_concorr_c_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3542,6 +3919,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_vn_apc_ntl1_size_0,
                     ddt_vn_apc_ntl1_size_1,
+                    ddt_vn_apc_ntl1_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3552,6 +3930,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_vn_apc_ntl2_size_0,
                     ddt_vn_apc_ntl2_size_1,
+                    ddt_vn_apc_ntl2_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3562,6 +3941,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_w_adv_ntl1_size_0,
                     ddt_w_adv_ntl1_size_1,
+                    ddt_w_adv_ntl1_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3572,6 +3952,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_w_adv_ntl2_size_0,
                     ddt_w_adv_ntl2_size_1,
+                    ddt_w_adv_ntl2_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3582,6 +3963,7 @@ def solve_nh_run_wrapper(
                 (
                     theta_v_ic_size_0,
                     theta_v_ic_size_1,
+                    theta_v_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3592,6 +3974,7 @@ def solve_nh_run_wrapper(
                 (
                     rho_ic_size_0,
                     rho_ic_size_1,
+                    rho_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3602,6 +3985,7 @@ def solve_nh_run_wrapper(
                 (
                     exner_pr_size_0,
                     exner_pr_size_1,
+                    exner_pr_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3612,6 +3996,7 @@ def solve_nh_run_wrapper(
                 (
                     exner_dyn_incr_size_0,
                     exner_dyn_incr_size_1,
+                    exner_dyn_incr_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3622,6 +4007,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_exner_phy_size_0,
                     ddt_exner_phy_size_1,
+                    ddt_exner_phy_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3632,6 +4018,7 @@ def solve_nh_run_wrapper(
                 (
                     grf_tend_rho_size_0,
                     grf_tend_rho_size_1,
+                    grf_tend_rho_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3642,6 +4029,7 @@ def solve_nh_run_wrapper(
                 (
                     grf_tend_thv_size_0,
                     grf_tend_thv_size_1,
+                    grf_tend_thv_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3652,6 +4040,7 @@ def solve_nh_run_wrapper(
                 (
                     grf_tend_w_size_0,
                     grf_tend_w_size_1,
+                    grf_tend_w_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3662,6 +4051,7 @@ def solve_nh_run_wrapper(
                 (
                     mass_fl_e_size_0,
                     mass_fl_e_size_1,
+                    mass_fl_e_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3672,6 +4062,7 @@ def solve_nh_run_wrapper(
                 (
                     ddt_vn_phy_size_0,
                     ddt_vn_phy_size_1,
+                    ddt_vn_phy_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3682,6 +4073,7 @@ def solve_nh_run_wrapper(
                 (
                     grf_tend_vn_size_0,
                     grf_tend_vn_size_1,
+                    grf_tend_vn_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3692,6 +4084,7 @@ def solve_nh_run_wrapper(
                 (
                     vn_ie_size_0,
                     vn_ie_size_1,
+                    vn_ie_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3702,6 +4095,7 @@ def solve_nh_run_wrapper(
                 (
                     vt_size_0,
                     vt_size_1,
+                    vt_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3712,6 +4106,7 @@ def solve_nh_run_wrapper(
                 (
                     vn_incr_size_0,
                     vn_incr_size_1,
+                    vn_incr_size_2,
                 ),
                 on_gpu,
                 True,
@@ -3722,6 +4117,7 @@ def solve_nh_run_wrapper(
                 (
                     rho_incr_size_0,
                     rho_incr_size_1,
+                    rho_incr_size_2,
                 ),
                 on_gpu,
                 True,
@@ -3732,6 +4128,7 @@ def solve_nh_run_wrapper(
                 (
                     exner_incr_size_0,
                     exner_incr_size_1,
+                    exner_incr_size_2,
                 ),
                 on_gpu,
                 True,
@@ -3742,6 +4139,7 @@ def solve_nh_run_wrapper(
                 (
                     mass_flx_me_size_0,
                     mass_flx_me_size_1,
+                    mass_flx_me_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3752,6 +4150,7 @@ def solve_nh_run_wrapper(
                 (
                     mass_flx_ic_size_0,
                     mass_flx_ic_size_1,
+                    mass_flx_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3762,6 +4161,7 @@ def solve_nh_run_wrapper(
                 (
                     vol_flx_ic_size_0,
                     vol_flx_ic_size_1,
+                    vol_flx_ic_size_2,
                 ),
                 on_gpu,
                 False,
@@ -3772,6 +4172,7 @@ def solve_nh_run_wrapper(
                 (
                     vn_traj_size_0,
                     vn_traj_size_1,
+                    vn_traj_size_2,
                 ),
                 on_gpu,
                 False,

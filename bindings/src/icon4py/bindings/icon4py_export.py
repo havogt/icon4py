@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import functools
+import os
 import types
 import typing
 from collections.abc import Callable, Sequence
@@ -73,7 +74,7 @@ def field_annotation_descriptor_hook(annotation: Any) -> py2fgen.ParamDescriptor
     dims, dtype = _parse_type_spec(gt4py_type)
     if dims:
         return py2fgen.ArrayParamDescriptor(
-            rank=len(dims),
+            rank=len(dims) + int(_is_blocked(dims)),
             dtype=dtype,
             memory_space=py2fgen.MemorySpace.MAYBE_DEVICE,
             is_optional=is_optional,
@@ -82,24 +83,103 @@ def field_annotation_descriptor_hook(annotation: Any) -> py2fgen.ParamDescriptor
         return py2fgen.ScalarParamDescriptor(dtype=dtype)
 
 
-def _as_field(dims: Sequence[gtx.Dimension]) -> Callable:
-    # in case the cache lookup is still performance relevant, we can replace it by a custom swap cache
-    # (only for substitution mode where we know we have exactly 2 entries)
-    # or by even marking fields as constant over the whole program run and immediately return on second call
+def _is_blocked(dims: Sequence[gtx.Dimension]) -> bool:
+    """Fortran passes fields with a horizontal first dimension as (nproma, ..., nblks)."""
+    return bool(dims) and dims[0].kind == gtx.DimensionKind.HORIZONTAL
+
+
+def _unblocked_view_shape(arr: Any) -> tuple[int, ...]:
+    return (arr.shape[0] * arr.shape[-1], *arr.shape[1:-1])
+
+
+def _unblock_into(out: Any, arr: Any) -> None:
+    """Copy (P, *rest, nblk) into the F-order (P*nblk, *rest) array `out`, horizontal index jb*P + jc."""
+    p, nblk = arr.shape[0], arr.shape[-1]
+    out.reshape((p, nblk, *arr.shape[1:-1]), order="F")[...] = _xp(arr).moveaxis(arr, -1, 1)
+
+
+def _xp(arr: Any) -> types.ModuleType:
+    import numpy as np
+
+    if isinstance(arr, np.ndarray):
+        return np
+    import cupy as cp  # type: ignore[import-not-found]
+
+    return cp
+
+
+def _unblock_copy(arr: Any) -> Any:
+    out = _xp(arr).empty(_unblocked_view_shape(arr), dtype=arr.dtype, order="F")
+    _unblock_into(out, arr)
+    return out
+
+
+def _block_back(arr: Any, flat: Any) -> None:
+    p, nblk = arr.shape[0], arr.shape[-1]
+    arr[...] = _xp(arr).moveaxis(flat.reshape((p, nblk, *arr.shape[1:-1]), order="F"), 1, -1)
+
+
+#: 'copy': per call, blocked (H, K) arguments are copied to icon4py's layout and back after the
+#: call (works on every backend). 'view': they are passed zero-copy as gt4py blocked fields.
+BLOCKED_FIELDS_MODE: str = os.environ.get("ICON4PY_BLOCKED_FIELDS", "copy")
+
+_pending_writebacks: list[tuple[Any, Any]] = []
+
+
+def flush_writebacks() -> None:
+    while _pending_writebacks:
+        _block_back(*_pending_writebacks.pop())
+
+
+def _make_field(arr: Any, dims: Sequence[gtx.Dimension]) -> gtx.Field:
+    domain = gtx_common.domain(dict(zip(dims, arr.shape, strict=True)))
+    return gtx_common._field(arr, domain=domain)
+
+
+def _as_field(dims: Sequence[gtx.Dimension], *, static: bool) -> Callable:
+    """
+    Map a Fortran array to a field.
+
+    Blocked horizontal arrays (P, *rest, nblk) map to fields over the flat horizontal index
+    jb*P + jc with extent P*nblk. Horizontal-only arrays and single-block arrays are views. Other
+    arrays are copied: once if `static` (init-time arguments), else per call according to
+    `BLOCKED_FIELDS_MODE`.
+    """
+    blocked = _is_blocked(dims)
+    is_hk = blocked and len(dims) == 2 and dims[1].kind == gtx.DimensionKind.VERTICAL
+
     @functools.cache
-    def impl(array_info: py2fgen.ArrayInfo, *, ffi: cffi.FFI) -> gtx.Field | None:
+    def cached(array_info: py2fgen.ArrayInfo, *, ffi: cffi.FFI) -> tuple[Any, Any]:
         arr = py2fgen.as_array(ffi, array_info)
         if arr is None:
-            return None
-        _, shape, _, _ = array_info
-        domain = {d: s for d, s in zip(dims, shape, strict=True)}
-        return gtx_common._field(arr, domain=gtx_common.domain(domain))
+            return None, None
+        if not blocked or arr.ndim == len(dims):
+            return arr, _make_field(arr, dims)
+        if arr.ndim == 2 or arr.shape[-1] == 1:
+            flat = arr.reshape(_unblocked_view_shape(arr), order="F")
+            return arr, _make_field(flat, dims)
+        if static or not is_hk:
+            return arr, _make_field(_unblock_copy(arr), dims)
+        if BLOCKED_FIELDS_MODE == "view":
+            p, _, nblk = arr.shape
+            domain = gtx_common.domain({dims[0]: p * nblk, dims[1]: arr.shape[1]})
+            return arr, gtx.as_blocked_field(domain, arr)
+        return arr, _make_field(_xp(arr).empty(_unblocked_view_shape(arr), dtype=arr.dtype, order="F"), dims)
+
+    copy_per_call = blocked and is_hk and not static and BLOCKED_FIELDS_MODE == "copy"
+
+    def impl(array_info: py2fgen.ArrayInfo, *, ffi: cffi.FFI) -> gtx.Field | None:
+        arr, field = cached(array_info, ffi=ffi)
+        if copy_per_call and arr is not None and arr.ndim == 3 and arr.shape[-1] > 1:
+            _unblock_into(field.ndarray, arr)
+            _pending_writebacks.append((arr, field.ndarray))
+        return field
 
     return impl
 
 
-def field_annotation_mapping_hook(
-    annotation: Any, param_descriptor: py2fgen.ParamDescriptor
+def _field_annotation_mapping_hook(
+    annotation: Any, param_descriptor: py2fgen.ParamDescriptor, *, static: bool
 ) -> Callable | None:
     """
     Translates 'ArrayInfo's to 'gtx.Field' if they are annotated with 'gtx.Field'.
@@ -113,10 +193,30 @@ def field_annotation_mapping_hook(
         return None
     gt4py_type, _ = maybe_gt4py_type
     dims, _ = _parse_type_spec(gt4py_type)
-    return _as_field(dims)
+    return _as_field(dims, static=static)
 
 
-export = py2fgen.export(
+field_annotation_mapping_hook = functools.partial(_field_annotation_mapping_hook, static=False)
+
+export_init = py2fgen.export(
+    annotation_descriptor_hook=field_annotation_descriptor_hook,
+    annotation_mapping_hook=functools.partial(_field_annotation_mapping_hook, static=True),
+)
+
+_export_run = py2fgen.export(
     annotation_descriptor_hook=field_annotation_descriptor_hook,
     annotation_mapping_hook=field_annotation_mapping_hook,
 )
+
+
+def export(fun: Callable) -> Callable:
+    """Export a per-step function: per-call copies of blocked arguments are written back after it."""
+
+    @functools.wraps(fun)
+    def with_writeback(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fun(*args, **kwargs)
+        finally:
+            flush_writebacks()
+
+    return _export_run(with_writeback)

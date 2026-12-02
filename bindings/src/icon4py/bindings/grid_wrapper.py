@@ -51,10 +51,10 @@ type NumpyInt32Array1D = Annotated[
     ),
 ]
 
-type NumpyBoolArray1D = Annotated[
+type NumpyBoolArray2D = Annotated[
     np.ndarray,
     py2fgen.ArrayParamDescriptor(
-        rank=1,
+        rank=2,
         dtype=ts.ScalarKind.BOOL,
         memory_space=py2fgen.MemorySpace.HOST,
         is_optional=False,
@@ -62,7 +62,7 @@ type NumpyBoolArray1D = Annotated[
 ]
 
 
-@icon4py_export.export
+@icon4py_export.export_init
 def grid_init(  # noqa: PLR0917 [too-many-positional-arguments]
     cell_starts: NumpyInt32Array1D,
     cell_ends: NumpyInt32Array1D,
@@ -79,9 +79,9 @@ def grid_init(  # noqa: PLR0917 [too-many-positional-arguments]
     v2c: gtx.Field[gtx.Dims[dims.VertexDim, dims.V2CDim], gtx.int32],
     e2c2v: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2C2VDim], gtx.int32],
     c2v: gtx.Field[gtx.Dims[dims.CellDim, dims.C2VDim], gtx.int32],
-    c_owner_mask: NumpyBoolArray1D,
-    e_owner_mask: NumpyBoolArray1D,
-    v_owner_mask: NumpyBoolArray1D,
+    c_owner_mask: NumpyBoolArray2D,
+    e_owner_mask: NumpyBoolArray2D,
+    v_owner_mask: NumpyBoolArray2D,
     c_glb_index: NumpyInt32Array1D,
     e_glb_index: NumpyInt32Array1D,
     v_glb_index: NumpyInt32Array1D,
@@ -140,9 +140,9 @@ def grid_init(  # noqa: PLR0917 [too-many-positional-arguments]
             c_glb_index=c_glb_index,
             e_glb_index=e_glb_index,
             v_glb_index=v_glb_index,
-            c_owner_mask=c_owner_mask,
-            e_owner_mask=e_owner_mask,
-            v_owner_mask=v_owner_mask,
+            c_owner_mask=wrapper_common.merge_blocks(c_owner_mask),
+            e_owner_mask=wrapper_common.merge_blocks(e_owner_mask),
+            v_owner_mask=wrapper_common.merge_blocks(v_owner_mask),
             num_cells=num_cells,
             num_edges=num_edges,
             num_vertices=num_vertices,
