@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import os
 import logging
 from unittest import mock
 
@@ -214,7 +215,7 @@ def solve_nh_init(
         divdamp_z3=cfg.fourth_order_divdamp_z3,
         divdamp_z4=cfg.fourth_order_divdamp_z4,
         nflat_gradp=nflat_gradp,
-        backend=wrapper_common.BackendIntEnum.GTFN,
+        backend=wrapper_common.BackendIntEnum[os.environ.get("ICON4PY_TEST_BINDINGS_BACKEND", "GTFN")],
     )
 
 

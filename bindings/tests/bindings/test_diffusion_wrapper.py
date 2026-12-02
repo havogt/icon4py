@@ -8,6 +8,7 @@
 
 from unittest import mock
 
+import os
 import cffi
 import numpy as np
 import pytest
@@ -190,7 +191,7 @@ def test_diffusion_wrapper_granule_inputs(  # noqa: PLR0917 [too-many-positional
             iforcing=cfg.iforcing.value,
             a_hshr=cfg.a_hshr,
             loutshs=cfg.loutshs,
-            backend=wrapper_common.BackendIntEnum.DEFAULT,
+            backend=wrapper_common.BackendIntEnum[os.environ.get("ICON4PY_TEST_BINDINGS_BACKEND", "DEFAULT")],
         )
 
         # Check input arguments to Diffusion.init
@@ -385,7 +386,7 @@ def test_diffusion_wrapper_single_step(  # noqa: PLR0917 [too-many-positional-ar
         iforcing=cfg.iforcing.value,
         a_hshr=cfg.a_hshr,
         loutshs=cfg.loutshs,
-        backend=wrapper_common.BackendIntEnum.DEFAULT,
+        backend=wrapper_common.BackendIntEnum[os.environ.get("ICON4PY_TEST_BINDINGS_BACKEND", "DEFAULT")],
     )
 
     # Call diffusion_run

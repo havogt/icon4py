@@ -162,8 +162,7 @@ def _as_field(dims: Sequence[gtx.Dimension], *, static: bool) -> Callable:
             return arr, _make_field(_unblock_copy(arr), dims)
         if BLOCKED_FIELDS_MODE == "view":
             p, _, nblk = arr.shape
-            domain = gtx_common.domain({dims[0]: p * nblk, dims[1]: arr.shape[1]})
-            return arr, gtx.as_blocked_field(domain, arr)
+            return arr, gtx.as_blocked_field({dims[0]: p * nblk, dims[1]: arr.shape[1]}, arr)
         return arr, _make_field(_xp(arr).empty(_unblocked_view_shape(arr), dtype=arr.dtype, order="F"), dims)
 
     copy_per_call = blocked and is_hk and not static and BLOCKED_FIELDS_MODE == "copy"
