@@ -202,7 +202,7 @@ def _field_annotation_mapping_hook(
 
 field_annotation_mapping_hook = functools.partial(_field_annotation_mapping_hook, static=False)
 
-export_init = py2fgen.export(
+_export_init = py2fgen.export(
     annotation_descriptor_hook=field_annotation_descriptor_hook,
     annotation_mapping_hook=functools.partial(_field_annotation_mapping_hook, static=True),
 )
@@ -213,6 +213,12 @@ _export_run = py2fgen.export(
 )
 
 
+try:
+    from gt4py.next import async_dispatch as _async_dispatch  # type: ignore[attr-defined]
+except ImportError:
+    _async_dispatch = None
+
+
 def export(fun: Callable) -> Callable:
     """Export a per-step function: per-call copies of blocked arguments are written back after it."""
 
@@ -221,6 +227,21 @@ def export(fun: Callable) -> Callable:
         try:
             return fun(*args, **kwargs)
         finally:
+            # Fortran reads the zero-copy buffers directly, invisible to gt4py's queued calls
+            if _async_dispatch is not None:
+                _async_dispatch.synchronize()
             flush_writebacks()
 
     return _export_run(with_writeback)
+
+
+def export_init(fun: Callable) -> Callable:
+    @functools.wraps(fun)
+    def synchronized(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fun(*args, **kwargs)
+        finally:
+            if _async_dispatch is not None:
+                _async_dispatch.synchronize()
+
+    return _export_init(synchronized)
