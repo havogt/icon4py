@@ -16,7 +16,7 @@ from typing import Any, Union
 import cffi
 import numpy as np
 from gt4py import next as gtx
-from gt4py.next import common as gtx_common
+from gt4py.next import common as gtx_common, config as gtx_config
 from gt4py.next.type_system import (
     type_specifications as ts,
     type_translation as gtx_type_translation,
@@ -219,17 +219,23 @@ except ImportError:
     _async_dispatch = None
 
 
+def _call(fun: Callable, args: tuple, kwargs: dict) -> Any:
+    # The granule's Python runs on a helper thread while this (Fortran's) thread executes the queued
+    # programs, so gt4py and Fortran share one OpenMP team. It returns with the queue drained, which
+    # Fortran needs: it reads the zero-copy buffers directly.
+    if _async_dispatch is not None and getattr(gtx_config, "ASYNC_CPU_DISPATCH", False):
+        return _async_dispatch.run_on_helper_thread(fun, *args, **kwargs)
+    return fun(*args, **kwargs)
+
+
 def export(fun: Callable) -> Callable:
     """Export a per-step function: per-call copies of blocked arguments are written back after it."""
 
     @functools.wraps(fun)
     def with_writeback(*args: Any, **kwargs: Any) -> Any:
         try:
-            return fun(*args, **kwargs)
+            return _call(fun, args, kwargs)
         finally:
-            # Fortran reads the zero-copy buffers directly, invisible to gt4py's queued calls
-            if _async_dispatch is not None:
-                _async_dispatch.synchronize()
             flush_writebacks()
 
     return _export_run(with_writeback)
@@ -237,11 +243,7 @@ def export(fun: Callable) -> Callable:
 
 def export_init(fun: Callable) -> Callable:
     @functools.wraps(fun)
-    def synchronized(*args: Any, **kwargs: Any) -> Any:
-        try:
-            return fun(*args, **kwargs)
-        finally:
-            if _async_dispatch is not None:
-                _async_dispatch.synchronize()
+    def on_dispatch_thread(*args: Any, **kwargs: Any) -> Any:
+        return _call(fun, args, kwargs)
 
-    return _export_init(synchronized)
+    return _export_init(on_dispatch_thread)
