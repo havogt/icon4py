@@ -1629,7 +1629,7 @@ wheels = [
 [[package]]
 name = "gt4py"
 version = "1.2.6+unknown.version.details"
-source = { git = "https://github.com/havogt/gt4py?branch=blocked-field#fff52b542a28ac7067f64a983e1e4d5ce9868149" }
+source = { git = "https://github.com/havogt/gt4py?branch=blocked-field#ecc305bab5bbec83188c6b56bda439129fb0d857" }
 dependencies = [
     { name = "array-api-compat" },
     { name = "attrs" },
