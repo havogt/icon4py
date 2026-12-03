@@ -341,3 +341,22 @@ def construct_decomposition(
     exchange = definitions.create_exchange(process_props, decomposition_info)
 
     return process_props, decomposition_info, exchange
+
+
+_blocked_dummies: dict[tuple[str, tuple[int, ...]], gtx.Field] = {}
+
+
+def dummy_like(
+    dummy_field_factory: Callable[..., gtx.Field], name: str, like: gtx.Field
+) -> gtx.Field:
+    """A zero field in the same layout as `like`, so a program sees one layout per parameter."""
+    if getattr(like, "__gt_block_size__", None) is None:
+        return dummy_field_factory(name, domain=like.domain, dtype=like.dtype)
+    key = (name, like.ndarray.shape)
+    if key not in _blocked_dummies:
+        xp = data_alloc.array_namespace(like.ndarray)
+        buf = xp.zeros(like.ndarray.shape, dtype=like.ndarray.dtype, order="F")
+        _blocked_dummies[key] = gtx.as_blocked_field(
+            {d: len(r) for d, r in zip(like.domain.dims, like.domain.ranges, strict=True)}, buf
+        )
+    return _blocked_dummies[key]

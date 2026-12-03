@@ -9,6 +9,7 @@ import functools
 import typing
 
 import gt4py.next as gtx
+import numpy as np
 import pytest
 
 from icon4py.model.common import (
@@ -19,6 +20,7 @@ from icon4py.model.common import (
     model_options,
 )
 from icon4py.model.common.model_options import customize_backend, setup_program
+from icon4py.model.common.utils import data_allocation as data_alloc
 
 
 @pytest.fixture(autouse=True)
@@ -204,3 +206,54 @@ def test_selected_fusion_options(program: str, expected: dict) -> None:
 def test_fusion_can_be_disabled(program: str, flag: str) -> None:
     options = model_options.get_dace_options(program, None, optimization_args={flag: False})
     assert options["optimization_args"][flag] is False
+
+
+@gtx.field_operator  # type: ignore[call-overload]
+def _scaled_sum(
+    a: fa.CellKField[float], b: fa.CellKField[float], w: fa.CellField[float]
+) -> fa.CellKField[float]:
+    return a + b * w
+
+
+@gtx.program  # type: ignore[call-overload]
+def program_mixed_layouts(  # type: ignore[no-untyped-def]
+    a: fa.CellKField[float],
+    b: fa.CellKField[float],
+    w: fa.CellField[float],
+    out: fa.CellKField[float],
+):
+    _scaled_sum(a, b, w, out=out)
+
+
+def test_setup_program_precompiles_blocked_variant() -> None:
+    block_size, n_cells, n_levels = 4, 10, 3
+    rng = np.random.default_rng(0)
+    backend = {
+        "backend_factory": model_backends.make_custom_dace_backend,
+        "device": model_backends.CPU,
+        "field_block_size": block_size,
+    }
+    allocator = model_backends.get_allocator(backend)
+    domain = {dimension.CellDim: n_cells, dimension.KDim: n_levels}
+    b = gtx.as_field(domain, rng.random((n_cells, n_levels)))
+    testee = setup_program(backend=backend, program=program_mixed_layouts, constant_args={"b": b})
+    a = data_alloc.zeros(domain, allocator=allocator)
+    out = data_alloc.zeros(domain, allocator=allocator)
+    a.ndarray[...] = rng.random(a.ndarray.shape)
+    w = gtx.as_field({dimension.CellDim: n_cells}, rng.random(n_cells))
+    assert a.__gt_block_size__ == out.__gt_block_size__ == block_size
+
+    # without JIT, a call whose layouts were not precompiled raises
+    testee(a=a, w=w, out=out)
+
+    np.testing.assert_allclose(out.asnumpy(), a.asnumpy() + b.asnumpy() * w.asnumpy()[:, None])
+
+
+def test_blocked_allocator_blocks_only_horizontal_vertical_fields() -> None:
+    allocator = data_alloc.BlockedAllocator(model_backends.get_allocator(model_backends.CPU), 4)
+    hk = data_alloc.zeros({dimension.CellDim: 10, dimension.KDim: 3}, allocator=allocator)
+    h = data_alloc.zeros({dimension.CellDim: 10}, allocator=allocator)
+    assert hk.ndarray.shape == (4, 3, 3)
+    assert hk.ndarray.flags.f_contiguous
+    assert getattr(h, "__gt_block_size__", None) is None
+    assert h.ndarray.shape == (10,)

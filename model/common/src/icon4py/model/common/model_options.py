@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 import functools
-import os
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -16,6 +15,7 @@ import gt4py.next as gtx
 import gt4py.next.typing as gtx_typing
 from gt4py.next import backend as gtx_backend
 from gt4py.next.program_processors.runners.dace import transformations as gtx_transformations
+from gt4py.next.type_system import type_specifications as ts
 
 from icon4py.model.common import backend_configuration as backend_cfg, dimension, model_backends
 
@@ -196,7 +196,9 @@ def customize_backend(
         {"device": backend} if isinstance(backend, model_backends.DeviceType) else backend
     )
     backend_descriptor = get_options(
-        program_name, backend_config=backend_config, **backend_descriptor
+        program_name,
+        backend_config=backend_config,
+        **{k: v for k, v in backend_descriptor.items() if k != "field_block_size"},
     )
     backend_descriptor["device"] = backend_descriptor.get(
         "device", model_backends.CPU
@@ -218,6 +220,31 @@ def customize_backend(
         f"Using custom backend '{custom_backend.name}' for '{program_name}' with options: {logged_options}."
     )
     return custom_backend
+
+
+def _field_layouts(
+    program: gtx_typing.Program, constant_args: dict[str, Any], block_size: int
+) -> dict[str, int | None]:
+    """Block size per field parameter: that of the bound field, else `block_size` for every `(horizontal, vertical)` field."""
+    params = program.__gt_type__().definition
+    layouts: dict[str, int | None] = {}
+
+    def visit(expr: str, type_: ts.TypeSpec, bound: Any) -> None:
+        if isinstance(type_, ts.TupleType):
+            for i, t in enumerate(type_.types):
+                visit(f"{expr}[{i}]", t, None if bound is None else bound[i])
+        elif isinstance(type_, ts.FieldType):
+            if bound is not None:
+                layouts[expr] = getattr(bound, "__gt_block_size__", None)
+            elif [d.kind for d in type_.dims] == [
+                gtx.DimensionKind.HORIZONTAL,
+                gtx.DimensionKind.VERTICAL,
+            ]:
+                layouts[expr] = block_size
+
+    for name, type_ in (params.pos_or_kw_args | params.kw_only_args).items():
+        visit(name, type_, constant_args.get(name))
+    return layouts
 
 
 def setup_program(
@@ -253,25 +280,25 @@ def setup_program(
     vertical_sizes = {} if vertical_sizes is None else vertical_sizes
     offset_provider = {} if offset_provider is None else offset_provider
 
+    block_size = model_backends.field_block_size(backend)
     backend = customize_backend(program, backend, backend_config=backend_config)
 
     bound_static_args = {k: v for k, v in constant_args.items() if gtx.is_scalar_type(v)}
     static_args_program = program.with_backend(backend)
     if backend is not None:
-        static_args_program = static_args_program.with_compilation_options(
-            **(
-                # arguments may be blocked fields (ICON's nproma layout): one variant per combination, compiled on first use
-                {"enable_jit": True, "blocked_fields": True}
-                if os.environ.get("ICON4PY_BLOCKED_FIELDS") == "view"
-                else {"enable_jit": False}
-            )
-        )
+        layouts = {}
+        options: dict[str, bool] = {"enable_jit": False}
+        if block_size is not None:
+            options["blocked_fields"] = True
+            layouts = {"field_layouts": _field_layouts(program, constant_args, block_size)}
+        static_args_program = static_args_program.with_compilation_options(**options)
         static_args_program.compile(
             **dict_values_to_list(horizontal_sizes),
             **dict_values_to_list(vertical_sizes),
             **variants,
             **dict_values_to_list(bound_static_args),
             offset_provider=offset_provider,
+            **layouts,
         )
 
     return functools.partial(

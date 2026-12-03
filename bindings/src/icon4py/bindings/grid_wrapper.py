@@ -37,6 +37,7 @@ class GridState:
     edge_geometry: grid_states.EdgeParams
     cell_geometry: grid_states.CellParams
     exchange_runtime: decomposition_defs.ExchangeRuntime
+    nproma: int
 
 
 grid_state: GridState | None = None  # TODO(havogt): remove module global state
@@ -253,4 +254,5 @@ def grid_init(  # noqa: PLR0917 [too-many-positional-arguments]
         edge_geometry=edge_params,
         cell_geometry=cell_params,
         exchange_runtime=exchange_runtime,
+        nproma=c_owner_mask.shape[0],
     )

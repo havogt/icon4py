@@ -245,6 +245,10 @@ def diffusion_init(  # noqa: PLR0917 [too-many-positional-arguments]
     )
 
     # Initialize the diffusion granule
+    if icon4py_export.BLOCKED_FIELDS_MODE == "view":
+        # the granule's own (horizontal, vertical) fields are blocked like Fortran's, so that every
+        # variant is known at setup
+        actual_backend["field_block_size"] = grid_wrapper.grid_state.nproma
     global granule  # noqa: PLW0603 [global-statement]
     granule = DiffusionGranule(
         diffusion=Diffusion(
@@ -285,13 +289,13 @@ def diffusion_run(  # noqa: PLR0917 [too-many-positional-arguments]
         raise RuntimeError("Diffusion granule not initialized. Call 'diffusion_init' first.")
 
     if hdef_ic is None:
-        hdef_ic = granule.dummy_field_factory("hdef_ic", domain=w.domain, dtype=w.dtype)
+        hdef_ic = wrapper_common.dummy_like(granule.dummy_field_factory, "hdef_ic", w)
     if div_ic is None:
-        div_ic = granule.dummy_field_factory("div_ic", domain=w.domain, dtype=w.dtype)
+        div_ic = wrapper_common.dummy_like(granule.dummy_field_factory, "div_ic", w)
     if dwdx is None:
-        dwdx = granule.dummy_field_factory("dwdx", domain=w.domain, dtype=w.dtype)
+        dwdx = wrapper_common.dummy_like(granule.dummy_field_factory, "dwdx", w)
     if dwdy is None:
-        dwdy = granule.dummy_field_factory("dwdy", domain=w.domain, dtype=w.dtype)
+        dwdy = wrapper_common.dummy_like(granule.dummy_field_factory, "dwdy", w)
     # the prognostics are diffused in place in ICON's buffers
     input = Diffusion.Input(
         vn=field.Field(qty.VnOnEdgeK, vn),

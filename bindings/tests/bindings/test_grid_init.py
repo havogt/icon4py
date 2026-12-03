@@ -119,16 +119,18 @@ def _grid_init_kwargs(grid_savepoint, experiment, *, parallel_arrays, comm_id):
 
 @pytest.fixture
 def grid_init(grid_savepoint, experiment):
-    # serial mode: parallel arrays unused inside grid_init
+    # serial mode: global indices unused inside grid_init; owner masks give nproma, as in ICON
     _dummy_int = np.array([], dtype=np.int32)
-    _dummy_bool = np.array([], dtype=np.bool_)
     parallel_arrays = {
         "c_glb_index": test_utils.array_to_array_info(_dummy_int),
         "e_glb_index": test_utils.array_to_array_info(_dummy_int),
         "v_glb_index": test_utils.array_to_array_info(_dummy_int),
-        "c_owner_mask": test_utils.array_to_array_info(_dummy_bool),
-        "e_owner_mask": test_utils.array_to_array_info(_dummy_bool),
-        "v_owner_mask": test_utils.array_to_array_info(_dummy_bool),
+        **{
+            f"{e}_owner_mask": test_utils.array_to_array_info(
+                np.ones(grid_savepoint.num(dim), dtype=np.bool_)
+            )
+            for e, dim in (("c", dims.CellDim), ("e", dims.EdgeDim), ("v", dims.VertexDim))
+        },
     }
     utils.fortran_call(grid_wrapper.grid_init)(
         cffi.FFI(),

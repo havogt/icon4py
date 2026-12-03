@@ -76,8 +76,8 @@ class _NumPyField[Q: quantity.Quantity](Field[Q], nd_array_field.NdArrayField):
 
 if hasattr(nd_array_field, "BlockedNdArrayField"):
 
-    class _BlockedField[Q: quantity.Quantity](Field[Q], nd_array_field.BlockedNdArrayField):  # type: ignore[name-defined]
-        _plain = nd_array_field.BlockedNdArrayField  # type: ignore[attr-defined]
+    class _BlockedField[Q: quantity.Quantity](Field[Q], nd_array_field.BlockedNdArrayField):
+        _plain = nd_array_field.BlockedNdArrayField
 
 
 if hasattr(nd_array_field, "CuPyArrayField"):

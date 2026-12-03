@@ -33,6 +33,8 @@ from gt4py.next.program_processors.runners import dace as gtx_dace, gtfn
 from gt4py.next.program_processors.runners.dace import transformations as gtx_transformations
 from gt4py.next.program_processors.runners.dace.workflow import common as gtx_wfdcommon
 
+from icon4py.model.common.utils import data_allocation as data_alloc
+
 
 # DeviceType should always be imported from here, as we might replace it by an ICON4Py internal implementation
 DeviceType: TypeAlias = gtx.DeviceType  # noqa: UP040 used with isinstance()
@@ -87,10 +89,20 @@ def get_allocator(
         return gtx_allocators.device_allocators[CPU]
 
     if is_backend_descriptor(backend):
-        backend = backend["device"]
+        allocator = gtx_allocators.device_allocators[backend["device"]]
+        if (block_size := field_block_size(backend)) is not None:
+            return data_alloc.BlockedAllocator(allocator, block_size)
+        return allocator
     if isinstance(backend, gtx.DeviceType):
         return gtx_allocators.device_allocators[backend]
     raise ValueError(f"Cannot get allocator from {backend}")
+
+
+def field_block_size(backend: BackendLike) -> int | None:
+    """Block size of the `(horizontal, vertical)` fields (ICON's nproma), `None` if they are not blocked."""
+    if is_backend_descriptor(backend) and (p := backend.get("field_block_size")) is not None:
+        return int(p)
+    return None
 
 
 def make_custom_gtfn_backend(device: DeviceType, **_) -> gtx_typing.Backend:

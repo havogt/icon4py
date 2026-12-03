@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Union
 
 import cffi
+import numpy as np
 from gt4py import next as gtx
 from gt4py.next import common as gtx_common
 from gt4py.next.type_system import (
@@ -99,11 +100,9 @@ def _unblock_into(out: Any, arr: Any) -> None:
 
 
 def _xp(arr: Any) -> types.ModuleType:
-    import numpy as np
-
     if isinstance(arr, np.ndarray):
         return np
-    import cupy as cp  # type: ignore[import-not-found]
+    import cupy as cp  # type: ignore[import-not-found]  # noqa: PLC0415
 
     return cp
 
@@ -141,7 +140,8 @@ def _as_field(dims: Sequence[gtx.Dimension], *, static: bool) -> Callable:
     Map a Fortran array to a field.
 
     Blocked horizontal arrays (P, *rest, nblk) map to fields over the flat horizontal index
-    jb*P + jc with extent P*nblk. Horizontal-only arrays and single-block arrays are views. Other
+    jb*P + jc with extent P*nblk. Horizontal-only arrays and single-block arrays are views (per-step
+    (H,K) arrays blocked ones if `BLOCKED_FIELDS_MODE` is 'view'). Other
     arrays are copied: once if `static` (init-time arguments), else per call according to
     `BLOCKED_FIELDS_MODE`.
     """
@@ -155,15 +155,20 @@ def _as_field(dims: Sequence[gtx.Dimension], *, static: bool) -> Callable:
             return None, None
         if not blocked or arr.ndim == len(dims):
             return arr, _make_field(arr, dims)
+        if is_hk and not static and BLOCKED_FIELDS_MODE == "view":
+            p, _, nblk = arr.shape
+            return arr, gtx.as_blocked_field(
+                {dims[0]: p * nblk, dims[1]: arr.shape[1]},
+                arr,  # type: ignore[arg-type]
+            )
         if arr.ndim == 2 or arr.shape[-1] == 1:
             flat = arr.reshape(_unblocked_view_shape(arr), order="F")
             return arr, _make_field(flat, dims)
         if static or not is_hk:
             return arr, _make_field(_unblock_copy(arr), dims)
-        if BLOCKED_FIELDS_MODE == "view":
-            p, _, nblk = arr.shape
-            return arr, gtx.as_blocked_field({dims[0]: p * nblk, dims[1]: arr.shape[1]}, arr)
-        return arr, _make_field(_xp(arr).empty(_unblocked_view_shape(arr), dtype=arr.dtype, order="F"), dims)
+        return arr, _make_field(
+            _xp(arr).empty(_unblocked_view_shape(arr), dtype=arr.dtype, order="F"), dims
+        )
 
     copy_per_call = blocked and is_hk and not static and BLOCKED_FIELDS_MODE == "copy"
 

@@ -368,9 +368,12 @@ def _update_max_vertical_cfl(
     """Raise `max_vertical_cfl`, a 0-d array, to the vertical CFL number over the cells, in place."""
     # Reductions should be performed on flat, contiguous arrays for best cupy performance
     # as otherwise cupy won't use cub optimized kernels.
+    cfl = vertical_cfl.ndarray
+    if cfl.ndim == 3:  # blocked (P, nlev, nblk): rows h = b * P + p
+        cfl = cfl.transpose(2, 0, 1).reshape(-1, cfl.shape[1])  # type: ignore[attr-defined]
     local_max = vertical_cfl.array_ns.max(  # type: ignore[attr-defined]
         vertical_cfl.array_ns.abs(  # type: ignore[attr-defined]
-            vertical_cfl.ndarray[horizontal_start:horizontal_end, :].ravel(order="K")  # type: ignore[attr-defined]
+            cfl[horizontal_start:horizontal_end, :].ravel(order="K")  # type: ignore[attr-defined]
         )
     )
     max_vertical_cfl[...] = vertical_cfl.array_ns.maximum(local_max, max_vertical_cfl)  # type: ignore[attr-defined]
@@ -1026,7 +1029,7 @@ class SolveNonhydro(component.Component):
         """
         Declared as z_w_concorr_me in ICON. vn dz/dn + vt dz/dt, z is topography height
         """
-        self.hydrostatic_correction_on_lowest_level = gtx.constructors.zeros(
+        self.hydrostatic_correction_on_lowest_level = data_alloc.zeros(
             domain={
                 dims.EdgeDim: (0, self._grid.num_edges),
                 dims.KDim: (self._grid.num_levels - 1, self._grid.num_levels),
@@ -1034,9 +1037,13 @@ class SolveNonhydro(component.Component):
             allocator=allocator,
             dtype=ta.vpfloat,
         )
-        # using GT4Py internal API to create a 1D field view from the (num_edges, 1)-sized field
+        lowest_level = self.hydrostatic_correction_on_lowest_level.ndarray
+        # using GT4Py internal API to create a 1D field view from the (num_edges, 1)-sized field;
+        # a blocked (P, 1, nblk) buffer is the same memory as a flat padded one
         self.hydrostatic_correction_on_lowest_level_1d_view = gtx_common._field(
-            self.hydrostatic_correction_on_lowest_level.ndarray[:, 0],
+            lowest_level[:, 0]
+            if lowest_level.ndim == 2
+            else lowest_level.reshape(-1, order="F")[: self._grid.num_edges],  # type: ignore[attr-defined]
             domain={dims.EdgeDim: (0, self._grid.num_edges)},
         )
         """

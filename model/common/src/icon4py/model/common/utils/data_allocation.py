@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 from types import ModuleType
@@ -18,6 +19,7 @@ import gt4py.next as gtx
 import gt4py.next.typing as gtx_typing
 import numpy as np
 import numpy.typing as npt
+from gt4py.next import common as gtx_common
 
 from icon4py.model.common import type_alias as ta
 from icon4py.model.common.utils import device_utils
@@ -171,6 +173,41 @@ def random_mask(
     return gtx.as_field(dims, mask.reshape(shape), dtype=dtype, allocator=allocator)  # type: ignore [arg-type] # type "ndarray[Any, Any] | NDArrayObject"; expected "NDArrayObject"
 
 
+@dataclasses.dataclass(frozen=True)
+class BlockedAllocator:
+    """An allocator whose `(horizontal, vertical)` fields from `zeros` are blocked (ICON's nproma layout)."""
+
+    allocator: gtx_typing.Allocator
+    block_size: int
+
+    @property
+    def __gt_allocator__(self) -> gtx_typing.Allocator:
+        return self.allocator
+
+    @property
+    def device_type(self) -> gtx.DeviceType:
+        return self.allocator.device_type  # type: ignore[union-attr]
+
+
+def zeros(
+    domain: gtx_common.DomainLike,
+    dtype: npt.DTypeLike = ta.wpfloat,
+    allocator: gtx_typing.Allocator | None = None,
+) -> gtx.Field:
+    """`gtx.zeros`, blocked over `(horizontal, vertical)` if `allocator` is a `BlockedAllocator`."""
+    domain = gtx_common.domain(domain)
+    if not isinstance(allocator, BlockedAllocator) or [d.kind for d in domain.dims] != [
+        gtx.DimensionKind.HORIZONTAL,
+        gtx.DimensionKind.VERTICAL,
+    ]:
+        return gtx.constructors.zeros(domain, dtype=dtype, allocator=allocator)
+    p = allocator.block_size
+    n_h, n_k = domain.shape
+    xp = import_array_ns(allocator.allocator)
+    buffer = xp.zeros((p, n_k, max(-(-n_h // p), 1)), dtype=dtype, order="F")
+    return gtx.as_blocked_field(domain, buffer)
+
+
 def zero_field(
     grid: grid_base.Grid,
     *dims: gtx.Dimension,
@@ -179,9 +216,7 @@ def zero_field(
     allocator: gtx_typing.Allocator | None = None,
 ) -> gtx.Field:
     """A field with every entry set to zero."""
-    return gtx.constructors.zeros(
-        _domain(grid, *dims, extend=extend), dtype=dtype, allocator=allocator
-    )
+    return zeros(_domain(grid, *dims, extend=extend), dtype=dtype, allocator=allocator)
 
 
 def constant_field(

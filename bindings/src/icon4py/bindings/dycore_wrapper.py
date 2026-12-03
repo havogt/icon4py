@@ -269,6 +269,10 @@ def solve_nh_init(  # noqa: PLR0917 [too-many-positional-arguments]
         coeff_gradekin=coeff_gradekin,
     )
 
+    if icon4py_export.BLOCKED_FIELDS_MODE == "view":
+        # the granule's own (horizontal, vertical) fields are blocked like Fortran's, so that every
+        # variant is known at setup
+        actual_backend["field_block_size"] = grid_wrapper.grid_state.nproma
     global granule  # noqa: PLW0603 [global-statement]
     granule = SolveNonhydroGranule(
         solve_nh=solve_nonhydro.SolveNonhydro(
@@ -300,23 +304,6 @@ type NumpyFloatArray1D = Annotated[
         is_optional=False,
     ),
 ]
-
-
-_blocked_dummies: dict[tuple[str, tuple[int, ...]], gtx.Field] = {}
-
-
-def _dummy_like(name: str, like: gtx.Field) -> gtx.Field:
-    """A zero field in the same layout as `like`, so a program sees one layout per parameter."""
-    assert granule is not None
-    if getattr(like, "__gt_block_size__", None) is None:
-        return granule.dummy_field_factory(name, domain=like.domain, dtype=like.dtype)
-    key = (name, like.ndarray.shape)
-    if key not in _blocked_dummies:
-        buf = like.array_ns.zeros(like.ndarray.shape, dtype=like.ndarray.dtype, order="F")
-        _blocked_dummies[key] = gtx.as_blocked_field(
-            {d: len(r) for d, r in zip(like.domain.dims, like.domain.ranges, strict=True)}, buf
-        )
-    return _blocked_dummies[key]
 
 
 @icon4py_export.export
@@ -372,11 +359,11 @@ def solve_nh_run(  # noqa: PLR0917 [too-many-positional-arguments]
     xp = rho_now.array_ns
 
     if vn_incr is None:
-        vn_incr = _dummy_like("vn_incr", vn_now)
+        vn_incr = wrapper_common.dummy_like(granule.dummy_field_factory, "vn_incr", vn_now)
     if rho_incr is None:
-        rho_incr = _dummy_like("rho_incr", rho_now)
+        rho_incr = wrapper_common.dummy_like(granule.dummy_field_factory, "rho_incr", rho_now)
     if exner_incr is None:
-        exner_incr = _dummy_like("exner_incr", exner_now)
+        exner_incr = wrapper_common.dummy_like(granule.dummy_field_factory, "exner_incr", exner_now)
 
     # adjust for Fortran indexes
     idyn_timestep = idyn_timestep - 1
