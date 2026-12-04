@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 import typing
 from collections.abc import Callable
@@ -381,17 +382,26 @@ def _update_max_vertical_cfl(
     horizontal_end: gtx.int32,
 ) -> None:
     """Raise `max_vertical_cfl`, a 0-d array, to the vertical CFL number over the cells, in place."""
-    # Reductions should be performed on flat, contiguous arrays for best cupy performance
-    # as otherwise cupy won't use cub optimized kernels.
-    cfl = vertical_cfl.ndarray
+    cfl: typing.Any = vertical_cfl.ndarray
+    xp = vertical_cfl.array_ns  # type: ignore[attr-defined]
     if cfl.ndim == 3:  # blocked (P, nlev, nblk): rows h = b * P + p
-        cfl = cfl.transpose(2, 0, 1).reshape(-1, cfl.shape[1])  # type: ignore[attr-defined]
-    local_max = vertical_cfl.array_ns.max(  # type: ignore[attr-defined]
-        vertical_cfl.array_ns.abs(  # type: ignore[attr-defined]
-            cfl[horizontal_start:horizontal_end, :].ravel(order="K")  # type: ignore[attr-defined]
+        # A flat copy of the whole array costs more than the reduction: reduce the partial first block, the
+        # full blocks and the partial last block in place, using max|x| = max(max x, -min x).
+        p = cfl.shape[0]
+        b0, p0 = divmod(int(horizontal_start), p)
+        b1, p1 = divmod(int(horizontal_end), p)
+        if b0 == b1:
+            parts = [cfl[p0:p1, :, b0]]
+        else:
+            parts = [cfl[p0:, :, b0], cfl[:, :, b0 + 1 : b1], *([cfl[:p1, :, b1]] if p1 else [])]
+        local_max = functools.reduce(
+            xp.maximum, [r for x in parts if x.size for r in (x.max(), -x.min())]
         )
-    )
-    max_vertical_cfl[...] = vertical_cfl.array_ns.maximum(local_max, max_vertical_cfl)  # type: ignore[attr-defined]
+    else:
+        # Reductions should be performed on flat, contiguous arrays for best cupy performance
+        # as otherwise cupy won't use cub optimized kernels.
+        local_max = xp.max(xp.abs(cfl[horizontal_start:horizontal_end, :].ravel(order="K")))
+    max_vertical_cfl[...] = xp.maximum(local_max, max_vertical_cfl)
 
 
 class SolveNonhydro(component.Component):
