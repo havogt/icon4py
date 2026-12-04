@@ -374,12 +374,6 @@ def test_nonhydro_predictor_step(  # noqa: PLR0917 [too-many-positional-argument
 
     # stencil 30
     test_utils.assert_dallclose(
-        solve_nonhydro.z_vn_avg.asnumpy()[edge_start_lateral_boundary_level_5:, :],
-        sp_exit.z_vn_avg().asnumpy()[edge_start_lateral_boundary_level_5:, :],
-        atol=5e-14 if test_utils.wp_is_dp else 3e-4,
-    )
-    # stencil 30
-    test_utils.assert_dallclose(
         solve_nonhydro.intermediate_fields.horizontal_gradient_of_normal_wind_divergence.asnumpy()[
             edge_start_lateral_boundary_level_5:, :
         ],
@@ -622,15 +616,6 @@ def test_nonhydro_corrector_step(  # noqa: PLR0917 [too-many-positional-argument
     test_utils.assert_dallclose(
         prognostic_states.next.theta_v.asnumpy(),
         savepoint_nonhydro_exit.theta_v_new().asnumpy(),
-    )
-    # stencil 31
-    test_utils.assert_dallclose(
-        solve_nonhydro.z_vn_avg.asnumpy()[solve_nonhydro._start_edge_lateral_boundary_level_5 :, :],
-        savepoint_nonhydro_exit.z_vn_avg().asnumpy()[
-            solve_nonhydro._start_edge_lateral_boundary_level_5 :, :
-        ],
-        atol=0 if test_utils.wp_is_dp else 2e-6,
-        rtol=test_utils.scale_tol(5e-7),
     )
 
     # stencil 32
@@ -1674,7 +1659,6 @@ def test_compute_horizontal_velocity_quantities_and_fluxes(  # noqa: PLR0917 [to
     geofac_grdiv = interpolation_savepoint.geofac_grdiv()
     nflatlev = vertical_params.nflatlev
 
-    z_vn_avg = savepoint_dycore_30_to_38_init.z_vn_avg()
     z_graddiv_vn = savepoint_dycore_30_to_38_init.z_graddiv_vn()
     vt = savepoint_dycore_30_to_38_init.vt()
     mass_fl_e = savepoint_dycore_30_to_38_init.mass_fl_e()
@@ -1692,7 +1676,6 @@ def test_compute_horizontal_velocity_quantities_and_fluxes(  # noqa: PLR0917 [to
     horizontal_start = icon_grid.start_index(edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5))
     horizontal_end = icon_grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
 
-    z_vn_avg_ref = savepoint_dycore_30_to_38_exit.z_vn_avg()
     z_graddiv_vn_ref = savepoint_dycore_30_to_38_exit.z_graddiv_vn()
     vt_ref = savepoint_dycore_30_to_38_exit.vt()
     mass_fl_e_ref = savepoint_dycore_30_to_38_exit.mass_fl_e()
@@ -1705,7 +1688,6 @@ def test_compute_horizontal_velocity_quantities_and_fluxes(  # noqa: PLR0917 [to
     compute_horizontal_velocity_quantities.compute_horizontal_velocity_quantities_and_fluxes.with_backend(
         backend
     )(
-        spatially_averaged_vn=z_vn_avg,
         horizontal_gradient_of_normal_wind_divergence=z_graddiv_vn,
         tangential_wind=vt,
         mass_flux_at_edges_on_model_levels=mass_fl_e,
@@ -1734,13 +1716,6 @@ def test_compute_horizontal_velocity_quantities_and_fluxes(  # noqa: PLR0917 [to
             "E2C2EO": icon_grid.get_connectivity("E2C2EO"),
             "E2C2E": icon_grid.get_connectivity("E2C2E"),
         },
-    )
-
-    test_utils.assert_dallclose(
-        z_vn_avg_ref.asnumpy(),
-        z_vn_avg.asnumpy(),
-        atol=0 if test_utils.wp_is_dp else 2e-6,
-        rtol=1.0e-6,
     )
 
     # same tolerances as in Liskov
@@ -1838,7 +1813,6 @@ def test_compute_averaged_vn_and_fluxes(  # noqa: PLR0917 [too-many-positional-a
 
     ddqz_z_full_e = metrics_savepoint.ddqz_z_full_e()
 
-    z_vn_avg = savepoint_dycore_30_to_38_init.z_vn_avg()
     mass_fl_e = savepoint_dycore_30_to_38_init.mass_fl_e()
     z_theta_v_fl_e = savepoint_dycore_30_to_38_init.z_theta_v_fl_e()
     vn_traj = savepoint_nonhydro_init.vn_traj()
@@ -1852,14 +1826,12 @@ def test_compute_averaged_vn_and_fluxes(  # noqa: PLR0917 [too-many-positional-a
     horizontal_start = icon_grid.start_index(edge_domain(h_grid.Zone.LATERAL_BOUNDARY_LEVEL_5))
     horizontal_end = icon_grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
 
-    z_vn_avg_ref = savepoint_dycore_30_to_38_exit.z_vn_avg()
     mass_fl_e_ref = savepoint_dycore_30_to_38_exit.mass_fl_e()
     z_theta_v_fl_e_ref = savepoint_dycore_30_to_38_exit.z_theta_v_fl_e()
     vn_traj_ref = savepoint_dycore_30_to_38_exit.vn_traj()
     mass_flx_me_ref = savepoint_dycore_30_to_38_exit.mass_flx_me()
 
     compute_horizontal_velocity_quantities.compute_averaged_vn_and_fluxes.with_backend(backend)(
-        spatially_averaged_vn=z_vn_avg,
         mass_flux_at_edges_on_model_levels=mass_fl_e,
         theta_v_flux_at_edges_on_model_levels=z_theta_v_fl_e,
         substep_and_spatially_averaged_vn=vn_traj,
@@ -1879,13 +1851,6 @@ def test_compute_averaged_vn_and_fluxes(  # noqa: PLR0917 [too-many-positional-a
         offset_provider={
             "E2C2EO": icon_grid.get_connectivity("E2C2EO"),
         },
-    )
-
-    test_utils.assert_dallclose(
-        z_vn_avg_ref.asnumpy(),
-        z_vn_avg.asnumpy(),
-        atol=0 if test_utils.wp_is_dp else 2e-4,
-        rtol=test_utils.scale_tol(1.0e-6),
     )
 
     test_utils.assert_dallclose(

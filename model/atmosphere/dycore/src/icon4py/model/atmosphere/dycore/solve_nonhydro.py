@@ -1056,21 +1056,12 @@ class SolveNonhydro(component.Component):
         """
         Declared as z_dexner_dz_c_2 in ICON.
         """
-        self.z_vn_avg = data_alloc.zero_field(
-            self._grid, dims.EdgeDim, dims.KDim, dtype=ta.wpfloat, allocator=allocator
-        )
         self.theta_v_flux_at_edges_on_model_levels = data_alloc.zero_field(
             self._grid, dims.EdgeDim, dims.KDim, dtype=ta.wpfloat, allocator=allocator
         )
         """
         Declared as z_theta_v_fl_e in ICON.
         """
-        self.z_rho_v = data_alloc.zero_field(
-            self._grid, dims.VertexDim, dims.KDim, dtype=ta.wpfloat, allocator=allocator
-        )
-        self.z_theta_v_v = data_alloc.zero_field(
-            self._grid, dims.VertexDim, dims.KDim, dtype=ta.wpfloat, allocator=allocator
-        )
         self._contravariant_correction_at_edges_on_model_levels = data_alloc.zero_field(
             self._grid, dims.EdgeDim, dims.KDim, dtype=ta.vpfloat, allocator=allocator
         )
@@ -1337,7 +1328,6 @@ class SolveNonhydro(component.Component):
         )
 
         self._compute_horizontal_velocity_quantities_and_fluxes(
-            spatially_averaged_vn=self.z_vn_avg,
             horizontal_gradient_of_normal_wind_divergence=z_fields.horizontal_gradient_of_normal_wind_divergence,
             tangential_wind=output.tangential_wind,
             mass_flux_at_edges_on_model_levels=output.mass_flux_at_edges_on_model_levels,
@@ -1540,7 +1530,6 @@ class SolveNonhydro(component.Component):
         )
 
         self._compute_averaged_vn_and_fluxes(
-            spatially_averaged_vn=self.z_vn_avg,
             mass_flux_at_edges_on_model_levels=output.mass_flux_at_edges_on_model_levels,
             theta_v_flux_at_edges_on_model_levels=self.theta_v_flux_at_edges_on_model_levels,
             substep_and_spatially_averaged_vn=output.vn_traj,

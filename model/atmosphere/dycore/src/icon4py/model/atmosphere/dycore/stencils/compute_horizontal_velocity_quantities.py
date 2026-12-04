@@ -49,7 +49,6 @@ def _compute_horizontal_velocity_quantities_and_fluxes(
     wgtfac_e: fa.EdgeKHalfField[ta.vpfloat],
     nflatlev: gtx.int32,
 ) -> tuple[
-    fa.EdgeKField[ta.wpfloat],
     fa.EdgeKField[ta.vpfloat],
     fa.EdgeKField[ta.vpfloat],
     fa.EdgeKField[ta.wpfloat],
@@ -93,7 +92,6 @@ def _compute_horizontal_velocity_quantities_and_fluxes(
     )
 
     return (
-        spatially_averaged_vn,
         horizontal_gradient_of_normal_wind_divergence,
         tangential_wind,
         mass_flux_at_edges_on_model_levels,
@@ -107,7 +105,6 @@ def _compute_horizontal_velocity_quantities_and_fluxes(
 
 @gtx.program(grid_type=gtx.GridType.UNSTRUCTURED)
 def compute_horizontal_velocity_quantities_and_fluxes(
-    spatially_averaged_vn: fa.EdgeKField[ta.wpfloat],
     horizontal_gradient_of_normal_wind_divergence: fa.EdgeKField[ta.vpfloat],
     tangential_wind: fa.EdgeKField[ta.vpfloat],
     mass_flux_at_edges_on_model_levels: fa.EdgeKField[ta.wpfloat],
@@ -140,7 +137,6 @@ def compute_horizontal_velocity_quantities_and_fluxes(
     kinetic energy, and divergence-related terms. It also performs extrapolation
     of wind quantities to half levels near the model top.
     Args:
-        - spatially_averaged_vn: spatial average of the normal wind at edges on model levels [m s⁻¹]
         - horizontal_gradient_of_normal_wind_divergence: horizontal gradient of the divergence of normal wind [s⁻²]
         - tangential_wind: tangential component of the horizontal wind [m s⁻¹]
         - mass_flux_at_edges_on_model_levels: mass flux at edges (ϼ * vn) on model levels [kg m⁻² s⁻¹]
@@ -166,7 +162,6 @@ def compute_horizontal_velocity_quantities_and_fluxes(
         - vertical_start: start index of the vertical domain
         - vertical_end: end index of the vertical domain
     Returns:
-        - spatially_averaged_vn
         - horizontal_gradient_of_normal_wind_divergence
         - tangential_wind
         - mass_flux_at_edges_on_model_levels
@@ -191,7 +186,6 @@ def compute_horizontal_velocity_quantities_and_fluxes(
         wgtfac_e=wgtfac_e,
         nflatlev=nflatlev,
         out=(
-            spatially_averaged_vn,
             horizontal_gradient_of_normal_wind_divergence,
             tangential_wind,
             mass_flux_at_edges_on_model_levels,
@@ -202,10 +196,6 @@ def compute_horizontal_velocity_quantities_and_fluxes(
             contravariant_correction_at_edges_on_model_levels,
         ),
         domain=(
-            {
-                dims.EdgeDim: (horizontal_start, horizontal_end),
-                dims.KDim: (vertical_start, vertical_end - 1),
-            },
             {
                 dims.EdgeDim: (horizontal_start, horizontal_end),
                 dims.KDim: (vertical_start, vertical_end - 1),
@@ -269,7 +259,6 @@ def _compute_averaged_vn_and_fluxes(
     fa.EdgeKField[ta.wpfloat],
     fa.EdgeKField[ta.wpfloat],
     fa.EdgeKField[ta.wpfloat],
-    fa.EdgeKField[ta.wpfloat],
 ]:
     spatially_averaged_vn = _spatially_average_flux_or_velocity(e_flx_avg, vn)
 
@@ -297,7 +286,6 @@ def _compute_averaged_vn_and_fluxes(
         )
 
     return (
-        spatially_averaged_vn,
         mass_flux_at_edges_on_model_levels,
         theta_v_flux_at_edges_on_model_levels,
         substep_and_spatially_averaged_vn,
@@ -307,7 +295,6 @@ def _compute_averaged_vn_and_fluxes(
 
 @gtx.program(grid_type=gtx.GridType.UNSTRUCTURED)
 def compute_averaged_vn_and_fluxes(
-    spatially_averaged_vn: fa.EdgeKField[ta.wpfloat],
     mass_flux_at_edges_on_model_levels: fa.EdgeKField[ta.wpfloat],
     theta_v_flux_at_edges_on_model_levels: fa.EdgeKField[ta.wpfloat],
     substep_and_spatially_averaged_vn: fa.EdgeKField[ta.wpfloat],
@@ -332,7 +319,6 @@ def compute_averaged_vn_and_fluxes(
     - Optional initialization of tracer advection preparation
     depending on current substep and solver configuration.
     Args:
-        - spatially_averaged_vn: temporally averaged normal wind at edges [m s⁻¹]
         - mass_flux_at_edges_on_model_levels: temporally averaged mass flux at edges [kg m⁻² s⁻¹]
         - theta_v_flux_at_edges_on_model_levels: temporally averaged θ_v flux at edges [K kg m⁻² s⁻¹]
         - substep_and_spatially_averaged_vn: combined substep and spatially averaged vn [m s⁻¹]
@@ -350,7 +336,6 @@ def compute_averaged_vn_and_fluxes(
         - vertical_start: start index of the vertical domain
         - vertical_end: end index of the vertical domain
     Returns:
-        - spatially_averaged_vn
         - mass_flux_at_edges_on_model_levels
         - theta_v_flux_at_edges_on_model_levels
         - substep_and_spatially_averaged_vn
@@ -369,7 +354,6 @@ def compute_averaged_vn_and_fluxes(
         at_first_substep=at_first_substep,
         r_nsubsteps=r_nsubsteps,
         out=(
-            spatially_averaged_vn,
             mass_flux_at_edges_on_model_levels,
             theta_v_flux_at_edges_on_model_levels,
             substep_and_spatially_averaged_vn,

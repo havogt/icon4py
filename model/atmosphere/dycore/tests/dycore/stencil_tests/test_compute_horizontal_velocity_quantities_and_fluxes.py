@@ -62,7 +62,6 @@ def compute_vt_vn_on_half_levels_and_kinetic_energy_numpy(
 class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest):
     PROGRAM = compute_horizontal_velocity_quantities_and_fluxes
     OUTPUTS = (
-        "spatially_averaged_vn",
         "horizontal_gradient_of_normal_wind_divergence",
         "tangential_wind",
         "mass_flux_at_edges_on_model_levels",
@@ -92,7 +91,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
     def reference(
         grid: base.Grid,
         *,
-        spatially_averaged_vn: np.ndarray,
         horizontal_gradient_of_normal_wind_divergence: np.ndarray,
         tangential_wind: np.ndarray,
         mass_flux_at_edges_on_model_levels: np.ndarray,
@@ -123,7 +121,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
         k = np.arange(vertical_end)[np.newaxis, :]
         k_nlev = k[:, :-1]
 
-        initial_spatially_averaged_vn = spatially_averaged_vn.copy()
         initial_horizontal_gradient_of_normal_wind_divergence = (
             horizontal_gradient_of_normal_wind_divergence.copy()
         )
@@ -181,13 +178,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
             wgtfacq_e=wgtfacq_e,
         )
 
-        spatially_averaged_vn[:horizontal_start, :] = initial_spatially_averaged_vn[
-            :horizontal_start, :
-        ]
-        spatially_averaged_vn[horizontal_end:, :] = initial_spatially_averaged_vn[
-            horizontal_end:, :
-        ]
-
         horizontal_gradient_of_normal_wind_divergence[:horizontal_start, :] = (
             initial_horizontal_gradient_of_normal_wind_divergence[:horizontal_start, :]
         )
@@ -237,7 +227,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
         )
 
         return dict(
-            spatially_averaged_vn=spatially_averaged_vn,
             horizontal_gradient_of_normal_wind_divergence=horizontal_gradient_of_normal_wind_divergence,
             tangential_wind=tangential_wind,
             mass_flux_at_edges_on_model_levels=mass_flux_at_edges_on_model_levels,
@@ -252,7 +241,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
     def input_data(
         data_alloc: stencil_tests.DataAllocationWrapper, grid: base.Grid
     ) -> dict[str, gtx.Field | state_utils.ScalarType]:
-        spatially_averaged_vn = data_alloc.zero_field(dims.EdgeDim, dims.KDim)
         horizontal_gradient_of_normal_wind_divergence = data_alloc.zero_field(
             dims.EdgeDim, dims.KDim
         )
@@ -287,7 +275,6 @@ class TestComputeHorizontalVelocityQuantitiesAndFluxes(stencil_tests.StencilTest
         horizontal_end = grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
 
         return dict(
-            spatially_averaged_vn=spatially_averaged_vn,
             horizontal_gradient_of_normal_wind_divergence=horizontal_gradient_of_normal_wind_divergence,
             tangential_wind=tangential_wind,
             mass_flux_at_edges_on_model_levels=mass_flux_at_edges_on_model_levels,

@@ -29,7 +29,6 @@ from .test_spatially_average_flux_or_velocity import spatially_average_flux_or_v
 class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.StencilTest):
     PROGRAM = compute_averaged_vn_and_fluxes
     OUTPUTS = (
-        "spatially_averaged_vn",
         "mass_flux_at_edges_on_model_levels",
         "theta_v_flux_at_edges_on_model_levels",
         "substep_and_spatially_averaged_vn",
@@ -59,7 +58,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
     def reference(
         grid: base.Grid,
         *,
-        spatially_averaged_vn: np.ndarray,
         mass_flux_at_edges_on_model_levels: np.ndarray,
         theta_v_flux_at_edges_on_model_levels: np.ndarray,
         substep_and_spatially_averaged_vn: np.ndarray,
@@ -77,7 +75,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
         **kwargs: Any,
     ) -> dict:
         connectivities = stencil_tests.connectivities_asnumpy(grid)
-        initial_spatially_averaged_vn = spatially_averaged_vn.copy()
         initial_mass_flux_at_edges_on_model_levels = mass_flux_at_edges_on_model_levels.copy()
         initial_theta_v_flux_at_edges_on_model_levels = theta_v_flux_at_edges_on_model_levels.copy()
         initial_substep_and_spatially_averaged_vn = substep_and_spatially_averaged_vn.copy()
@@ -112,13 +109,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
                 )
             )
 
-        spatially_averaged_vn[:horizontal_start, :] = initial_spatially_averaged_vn[
-            :horizontal_start, :
-        ]
-        spatially_averaged_vn[horizontal_end:, :] = initial_spatially_averaged_vn[
-            horizontal_end:, :
-        ]
-
         mass_flux_at_edges_on_model_levels[:horizontal_start, :] = (
             initial_mass_flux_at_edges_on_model_levels[:horizontal_start, :]
         )
@@ -148,7 +138,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
         ]
 
         return dict(
-            spatially_averaged_vn=spatially_averaged_vn,
             mass_flux_at_edges_on_model_levels=mass_flux_at_edges_on_model_levels,
             theta_v_flux_at_edges_on_model_levels=theta_v_flux_at_edges_on_model_levels,
             substep_and_spatially_averaged_vn=substep_and_spatially_averaged_vn,
@@ -172,7 +161,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
         grid: base.Grid,
         request: pytest.FixtureRequest,
     ) -> dict[str, gtx.Field | state_utils.ScalarType]:
-        spatially_averaged_vn = data_alloc.zero_field(dims.EdgeDim, dims.KDim)
         mass_fl_e = data_alloc.zero_field(dims.EdgeDim, dims.KDim)
         z_theta_v_fl_e = data_alloc.zero_field(dims.EdgeDim, dims.KDim)
 
@@ -192,7 +180,6 @@ class TestComputeAveragedVnAndFluxesAndPrepareTracerAdvection(stencil_tests.Sten
         horizontal_end = grid.end_index(edge_domain(h_grid.Zone.HALO_LEVEL_2))
 
         return dict(
-            spatially_averaged_vn=spatially_averaged_vn,
             mass_flux_at_edges_on_model_levels=mass_fl_e,
             theta_v_flux_at_edges_on_model_levels=z_theta_v_fl_e,
             substep_and_spatially_averaged_vn=substep_and_spatially_averaged_vn,
