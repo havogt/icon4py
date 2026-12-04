@@ -28,32 +28,35 @@ def _compute_backward_trajectory_from_edge_center(
     dual_normal_cell_2: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2CDim], wpfloat],
     p_dthalf: wpfloat,
 ) -> tuple[fa.EdgeKField[wpfloat], fa.EdgeKField[wpfloat]]:
-    lvn_pos = where(p_vn >= wpfloat("0.0"), True, False)
+    # Upwind selection by weights instead of `where`: dace lowers `where` to a branch on the sign of vn, which
+    # varies from edge to edge and defeats the branch predictor. w0 * a + w1 * b is a or b exactly.
+    w0 = where(p_vn >= wpfloat("0.0"), wpfloat("1.0"), wpfloat("0.0"))
+    w1 = wpfloat("1.0") - w0
 
     z_ntdistv_bary_1 = -(
         p_vn * p_dthalf
-        + where(lvn_pos, pos_on_tplane_e_1[dims.E2CDim(0)], pos_on_tplane_e_1[dims.E2CDim(1)])
+        + (w0 * pos_on_tplane_e_1[dims.E2CDim(0)] + w1 * pos_on_tplane_e_1[dims.E2CDim(1)])
     )
 
     z_ntdistv_bary_2 = -(
         astype(p_vt, wpfloat) * p_dthalf
-        + where(lvn_pos, pos_on_tplane_e_2[dims.E2CDim(0)], pos_on_tplane_e_2[dims.E2CDim(1)])
+        + (w0 * pos_on_tplane_e_2[dims.E2CDim(0)] + w1 * pos_on_tplane_e_2[dims.E2CDim(1)])
     )
 
-    p_distv_bary_1 = where(
-        lvn_pos,
+    p_distv_bary_1 = w0 * (
         z_ntdistv_bary_1 * primal_normal_cell_1[dims.E2CDim(0)]
-        + z_ntdistv_bary_2 * dual_normal_cell_1[dims.E2CDim(0)],
+        + z_ntdistv_bary_2 * dual_normal_cell_1[dims.E2CDim(0)]
+    ) + w1 * (
         z_ntdistv_bary_1 * primal_normal_cell_1[dims.E2CDim(1)]
-        + z_ntdistv_bary_2 * dual_normal_cell_1[dims.E2CDim(1)],
+        + z_ntdistv_bary_2 * dual_normal_cell_1[dims.E2CDim(1)]
     )
 
-    p_distv_bary_2 = where(
-        lvn_pos,
+    p_distv_bary_2 = w0 * (
         z_ntdistv_bary_1 * primal_normal_cell_2[dims.E2CDim(0)]
-        + z_ntdistv_bary_2 * dual_normal_cell_2[dims.E2CDim(0)],
+        + z_ntdistv_bary_2 * dual_normal_cell_2[dims.E2CDim(0)]
+    ) + w1 * (
         z_ntdistv_bary_1 * primal_normal_cell_2[dims.E2CDim(1)]
-        + z_ntdistv_bary_2 * dual_normal_cell_2[dims.E2CDim(1)],
+        + z_ntdistv_bary_2 * dual_normal_cell_2[dims.E2CDim(1)]
     )
 
     return p_distv_bary_1, p_distv_bary_2
@@ -96,28 +99,31 @@ def _compute_upwind_values_of_rho_and_theta_v_at_edges(
         wpfloat,
     )
 
-    z_rho_e_wp = where(
-        p_vn >= wpfloat("0.0"),
+    w0 = where(p_vn >= wpfloat("0.0"), wpfloat("1.0"), wpfloat("0.0"))
+    w1 = wpfloat("1.0") - w0
+
+    z_rho_e_wp = w0 * (
         rho_ref_me_wp
         + z_rth_pr_1_wp(E2C[0])
         + p_distv_bary_1 * z_grad_rth_1_wp(E2C[0])
-        + p_distv_bary_2 * z_grad_rth_2_wp(E2C[0]),
+        + p_distv_bary_2 * z_grad_rth_2_wp(E2C[0])
+    ) + w1 * (
         rho_ref_me_wp
         + z_rth_pr_1_wp(E2C[1])
         + p_distv_bary_1 * z_grad_rth_1_wp(E2C[1])
-        + p_distv_bary_2 * z_grad_rth_2_wp(E2C[1]),
+        + p_distv_bary_2 * z_grad_rth_2_wp(E2C[1])
     )
 
-    z_theta_v_e_wp = where(
-        p_vn >= wpfloat("0.0"),
+    z_theta_v_e_wp = w0 * (
         theta_ref_me_wp
         + z_rth_pr_2_wp(E2C[0])
         + p_distv_bary_1 * z_grad_rth_3_wp(E2C[0])
-        + p_distv_bary_2 * z_grad_rth_4_wp(E2C[0]),
+        + p_distv_bary_2 * z_grad_rth_4_wp(E2C[0])
+    ) + w1 * (
         theta_ref_me_wp
         + z_rth_pr_2_wp(E2C[1])
         + p_distv_bary_1 * z_grad_rth_3_wp(E2C[1])
-        + p_distv_bary_2 * z_grad_rth_4_wp(E2C[1]),
+        + p_distv_bary_2 * z_grad_rth_4_wp(E2C[1])
     )
 
     return z_rho_e_wp, z_theta_v_e_wp
