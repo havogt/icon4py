@@ -379,7 +379,7 @@ def _host_in_order(fn: Callable[[], None]) -> None:
 
 
 #: Below this many elements a single-threaded reduction is faster than splitting it.
-_PARALLEL_REDUCTION_MIN_SIZE: Final[int] = 1 << 20
+_PARALLEL_REDUCTION_MIN_SIZE: Final[int] = 1 << 22
 _REDUCTION_THREADS: Final[int] = min(16, len(os.sched_getaffinity(0)))
 
 

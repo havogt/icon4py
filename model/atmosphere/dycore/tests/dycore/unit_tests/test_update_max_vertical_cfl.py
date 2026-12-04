@@ -54,7 +54,7 @@ def test_update_max_vertical_cfl_blocked(start: int, end: int, where: str, sign:
 
 @pytest.mark.parametrize("row", [40, 70_000, 131_000])
 def test_update_max_vertical_cfl_blocked_parallel(row: int) -> None:
-    p, nlev, nblk = 32, 8, 4200  # above solve_nonhydro._PARALLEL_REDUCTION_MIN_SIZE
+    p, nlev, nblk = 32, 32, 4200  # above solve_nonhydro._PARALLEL_REDUCTION_MIN_SIZE
     flat = np.zeros((p * nblk, nlev))
     flat[row, 3] = -7.0
     flat[p * nblk - 1, 0] = 100.0  # outside the range
