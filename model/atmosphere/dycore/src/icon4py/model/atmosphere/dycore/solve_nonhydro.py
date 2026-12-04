@@ -11,11 +11,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 import typing
+from collections.abc import Callable
 from typing import Final
 
 import gt4py.next as gtx
 import gt4py.next.typing as gtx_typing
-from gt4py.next import common as gtx_common
+from gt4py.next import common as gtx_common, config as gtx_config
 
 import icon4py.model.atmosphere.dycore.solve_nonhydro_stencils as nhsolve_stencils
 import icon4py.model.common.grid.states as grid_states
@@ -357,6 +358,20 @@ class NonHydrostaticParams:
         """
         Declared as wgt_nnow_rth in ICON.
         """
+
+
+try:
+    from gt4py.next import async_dispatch as _async_dispatch  # type: ignore[attr-defined]
+except ImportError:
+    _async_dispatch = None
+
+
+def _host_in_order(fn: Callable[[], None]) -> None:
+    """Run `fn` now, or under gt4py's async CPU dispatch queue it behind the pending programs."""
+    if _async_dispatch is not None and getattr(gtx_config, "ASYNC_CPU_DISPATCH", False):
+        _async_dispatch.submit(fn)
+    else:
+        fn()
 
 
 def _update_max_vertical_cfl(
@@ -1227,11 +1242,13 @@ class SolveNonhydro(component.Component):
                 apply_extra_diffusion_on_vn=apply_extra_diffusion_on_vn,
             )
 
-            _update_max_vertical_cfl(
-                output.max_vertical_cfl.ndarray,
-                self._vertical_cfl,
-                self._start_cell_lateral_boundary_level_4,
-                self._end_cell_halo,
+            _host_in_order(
+                lambda: _update_max_vertical_cfl(
+                    output.max_vertical_cfl.ndarray,
+                    self._vertical_cfl,
+                    self._start_cell_lateral_boundary_level_4,
+                    self._end_cell_halo,
+                )
             )
 
         self._compute_perturbed_quantities_and_interpolation(
@@ -1421,11 +1438,13 @@ class SolveNonhydro(component.Component):
             apply_extra_diffusion_on_vn=apply_extra_diffusion_on_vn,
         )
 
-        _update_max_vertical_cfl(
-            output.max_vertical_cfl.ndarray,
-            self._vertical_cfl,
-            self._start_cell_lateral_boundary_level_4,
-            self._end_cell_halo,
+        _host_in_order(
+            lambda: _update_max_vertical_cfl(
+                output.max_vertical_cfl.ndarray,
+                self._vertical_cfl,
+                self._start_cell_lateral_boundary_level_4,
+                self._end_cell_halo,
+            )
         )
 
         self._compute_interpolation_and_nonhydro_buoy(
