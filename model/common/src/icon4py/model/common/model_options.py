@@ -285,7 +285,20 @@ def setup_program(
 
     bound_static_args = {k: v for k, v in constant_args.items() if gtx.is_scalar_type(v)}
     static_args_program = program.with_backend(backend)
-    if backend is not None:
+    if backend is not None and block_size is not None:
+        # gt4py cannot precompile with static domains, so the variants are compiled on their first call.
+        static_args_program = static_args_program.with_compilation_options(
+            enable_jit=True,
+            blocked_fields=True,
+            static_domains=True,
+            static_params=(
+                *horizontal_sizes,
+                *vertical_sizes,
+                *variants,
+                *bound_static_args,
+            ),
+        )
+    elif backend is not None:
         layouts = {}
         options: dict[str, bool] = {"enable_jit": False}
         if block_size is not None:
