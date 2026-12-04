@@ -8,9 +8,12 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import functools
+import itertools
 import logging
+import os
 import typing
 from collections.abc import Callable
 from typing import Final
@@ -375,6 +378,28 @@ def _host_in_order(fn: Callable[[], None]) -> None:
         fn()
 
 
+#: Below this many elements a single-threaded reduction is faster than splitting it.
+_PARALLEL_REDUCTION_MIN_SIZE: Final[int] = 1 << 20
+_REDUCTION_THREADS: Final[int] = min(16, len(os.sched_getaffinity(0)))
+
+
+@functools.cache
+def _reduction_pool() -> concurrent.futures.ThreadPoolExecutor:
+    return concurrent.futures.ThreadPoolExecutor(max_workers=_REDUCTION_THREADS)
+
+
+def _abs_max(x: typing.Any, xp: typing.Any) -> typing.Any:
+    """max |x| as max(max x, -min x), without a temporary."""
+    if xp.__name__ != "numpy" or x.size < _PARALLEL_REDUCTION_MIN_SIZE:
+        return xp.maximum(x.max(), -x.min())
+    # One thread cannot saturate memory bandwidth, and numpy reduces without the GIL: reduce chunks in parallel.
+    bounds = xp.linspace(0, x.shape[-1], _REDUCTION_THREADS + 1, dtype=int)
+    chunks = [x[..., lo:hi] for lo, hi in itertools.pairwise(bounds) if hi > lo]
+    return functools.reduce(
+        xp.maximum, _reduction_pool().map(lambda c: xp.maximum(c.max(), -c.min()), chunks)
+    )
+
+
 def _update_max_vertical_cfl(
     max_vertical_cfl: data_alloc.ScalarLikeArray[ta.wpfloat],  # type: ignore[type-var]
     vertical_cfl: fa.CellKHalfField[ta.anyfloat],
@@ -386,7 +411,7 @@ def _update_max_vertical_cfl(
     xp = vertical_cfl.array_ns  # type: ignore[attr-defined]
     if cfl.ndim == 3:  # blocked (P, nlev, nblk): rows h = b * P + p
         # A flat copy of the whole array costs more than the reduction: reduce the partial first block, the
-        # full blocks and the partial last block in place, using max|x| = max(max x, -min x).
+        # full blocks and the partial last block in place.
         p = cfl.shape[0]
         b0, p0 = divmod(int(horizontal_start), p)
         b1, p1 = divmod(int(horizontal_end), p)
@@ -394,9 +419,7 @@ def _update_max_vertical_cfl(
             parts = [cfl[p0:p1, :, b0]]
         else:
             parts = [cfl[p0:, :, b0], cfl[:, :, b0 + 1 : b1], *([cfl[:p1, :, b1]] if p1 else [])]
-        local_max = functools.reduce(
-            xp.maximum, [r for x in parts if x.size for r in (x.max(), -x.min())]
-        )
+        local_max = functools.reduce(xp.maximum, [_abs_max(x, xp) for x in parts if x.size])
     else:
         # Reductions should be performed on flat, contiguous arrays for best cupy performance
         # as otherwise cupy won't use cub optimized kernels.

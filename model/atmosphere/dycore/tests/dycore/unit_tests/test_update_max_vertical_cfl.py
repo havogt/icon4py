@@ -50,3 +50,22 @@ def test_update_max_vertical_cfl_blocked(start: int, end: int, where: str, sign:
     solve_nonhydro._update_max_vertical_cfl(max_cfl, field, gtx.int32(start), gtx.int32(end))
 
     assert max_cfl[()] == 10.0
+
+
+@pytest.mark.parametrize("row", [40, 70_000, 131_000])
+def test_update_max_vertical_cfl_blocked_parallel(row: int) -> None:
+    p, nlev, nblk = 32, 8, 4200  # above solve_nonhydro._PARALLEL_REDUCTION_MIN_SIZE
+    flat = np.zeros((p * nblk, nlev))
+    flat[row, 3] = -7.0
+    flat[p * nblk - 1, 0] = 100.0  # outside the range
+    blocked = np.asfortranarray(np.moveaxis(flat.reshape(nblk, p, nlev), 0, -1))
+    field = gtx.as_blocked_field(
+        {dims.CellDim: p * nblk, dims.KHalfDim: nlev},
+        blocked,  # type: ignore[arg-type]
+    )
+    max_cfl = np.zeros(())
+
+    solve_nonhydro._update_max_vertical_cfl(max_cfl, field, gtx.int32(5), gtx.int32(p * nblk - 1))
+
+    assert blocked[:, :, 1:-1].size >= solve_nonhydro._PARALLEL_REDUCTION_MIN_SIZE
+    assert max_cfl[()] == 7.0
