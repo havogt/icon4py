@@ -522,6 +522,9 @@ class TestComputeThetaRhoPressureGradientAndUpdateVn(stencil_tests.StencilTest):
         end_edge_halo = grid.end_index(edge_domain(h_grid.Zone.HALO))
         nflatlev = 5  # value is set to reflect the MCH ch1 experiment. Changing this value will change the expected runtime
         nflat_gradp = 34  # value is set to reflect the MCH ch1 experiment. Changing this value will change the expected runtime
+        pg_exdist_buffer = pg_exdist.asnumpy()
+        pg_exdist_buffer[:, : nflat_gradp + 1] = 0.0
+        pg_exdist = data_alloc.as_field(pg_exdist_buffer, dims.EdgeDim, dims.KDim)
 
         return dict(
             rho_at_edges_on_model_levels=rho_at_edges_on_model_levels,

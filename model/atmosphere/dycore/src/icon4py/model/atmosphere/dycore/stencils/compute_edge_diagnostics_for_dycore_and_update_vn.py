@@ -112,21 +112,22 @@ def _compute_horizontal_pressure_gradient(
             c_lin_e=c_lin_e,
             z_dexner_dz_c_1=ddz_of_temporal_extrapolation_of_perturbed_exner_on_model_levels,
         ),
-        below_flatgradp=_compute_horizontal_gradient_of_exner_pressure_for_multiple_levels(
-            inv_dual_edge_length=inv_dual_edge_length,
-            z_exner_ex_pr=temporal_extrapolation_of_perturbed_exner,
-            zdiff_gradp=zdiff_gradp,
-            ikoffset=ikoffset,
-            z_dexner_dz_c_1=ddz_of_temporal_extrapolation_of_perturbed_exner_on_model_levels,
-            z_dexner_dz_c_2=d2dz2_of_temporal_extrapolation_of_perturbed_exner_on_model_levels,
+        # pg_exdist is nonzero only where k > flat_idx_max(e) >= nflat_gradp
+        below_flatgradp=apply_hydrostatic_correction_to_horizontal_gradient_of_exner_pressure(
+            pg_exdist=pg_exdist,
+            z_hydro_corr=hydrostatic_correction_on_lowest_level,
+            z_gradh_exner=_compute_horizontal_gradient_of_exner_pressure_for_multiple_levels(
+                inv_dual_edge_length=inv_dual_edge_length,
+                z_exner_ex_pr=temporal_extrapolation_of_perturbed_exner,
+                zdiff_gradp=zdiff_gradp,
+                ikoffset=ikoffset,
+                z_dexner_dz_c_1=ddz_of_temporal_extrapolation_of_perturbed_exner_on_model_levels,
+                z_dexner_dz_c_2=d2dz2_of_temporal_extrapolation_of_perturbed_exner_on_model_levels,
+            ),
         ),
     )
 
-    return apply_hydrostatic_correction_to_horizontal_gradient_of_exner_pressure(
-        pg_exdist=pg_exdist,
-        z_hydro_corr=hydrostatic_correction_on_lowest_level,
-        z_gradh_exner=horizontal_pressure_gradient,
-    )
+    return horizontal_pressure_gradient
 
 
 @gtx.field_operator
