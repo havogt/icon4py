@@ -73,6 +73,7 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
             "end_cell_index_halo_lvl1",
             "end_index_of_damping_layer",
             "kstart_moist",
+            "kstart_dd3d",
             "flat_level_index_plus1",
             "vertical_start_index_model_top",
             "vertical_end_index_model_surface",
@@ -84,6 +85,7 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
         stencil_tests.StandardStaticVariants.COMPILE_TIME_VERTICAL: (
             "end_index_of_damping_layer",
             "kstart_moist",
+            "kstart_dd3d",
             "flat_level_index_plus1",
             "vertical_start_index_model_top",
             "vertical_end_index_model_surface",
@@ -139,6 +141,7 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
         at_first_substep: bool,
         end_index_of_damping_layer: int,
         kstart_moist: int,
+        kstart_dd3d: int,
         flat_level_index_plus1: int,
         **kwargs: Any,
     ) -> dict:
@@ -376,7 +379,9 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
         # compute dw/dz for divergence damping term
         if divdamp_type >= 3:
             dwdz_at_cells_on_model_levels = np.where(
-                (start_cell_index_nudging <= horz_idx) & (horz_idx < end_cell_index_local),
+                (start_cell_index_nudging <= horz_idx)
+                & (horz_idx < end_cell_index_local)
+                & (vert_idx >= kstart_dd3d),
                 compute_dwdz_for_divergence_damping_numpy(
                     connectivities=connectivities,
                     inv_ddqz_z_full=inv_ddqz_z_full,
@@ -465,6 +470,7 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
         divdamp_type = request.param["divdamp_type"]
         end_index_of_damping_layer = 12  # value is set to reflect the MCH ch1 experiment. Changing this value will change the expected runtime
         kstart_moist = 0
+        kstart_dd3d = grid.num_levels // 3
         flat_level_index_plus1 = 6
         dtime = 0.001
         iau_wgt_dyn = 1.0
@@ -518,6 +524,7 @@ class TestVerticallyImplicitSolverAtPredictorStep(stencil_tests.StencilTest):
             at_first_substep=at_first_substep,
             end_index_of_damping_layer=end_index_of_damping_layer,
             kstart_moist=kstart_moist,
+            kstart_dd3d=kstart_dd3d,
             flat_level_index_plus1=flat_level_index_plus1,
             start_cell_index_nudging=start_cell_nudging,
             end_cell_index_local=end_cell_local,

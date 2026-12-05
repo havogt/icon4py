@@ -296,17 +296,19 @@ def _apply_divergence_damping_and_update_vn(
     second_order_divdamp_factor: wpfloat,
     max_nudging_coefficient: wpfloat,
     wp_eps: wpfloat,
+    kstart_dd3d: gtx.int32,
 ) -> fa.EdgeKField[ta.wpfloat]:
-    # add dw/dz for divergence damping term. In ICON, this stencil starts from k = kstart_dd3d until k = nlev - 1.
-    # Since scaling_factor_for_3d_divdamp is zero when k < kstart_dd3d, it is meaningless to execute computation
-    # above level kstart_dd3d. But we have decided to remove this manual optimization in icon4py.
-    # See discussion in this PR https://github.com/C2SM/icon4py/pull/793
-    horizontal_gradient_of_total_divergence = _add_vertical_wind_derivative_to_divergence_damping(
-        hmask_dd3d=horizontal_mask_for_3d_divdamp,
-        scalfac_dd3d=scaling_factor_for_3d_divdamp,
-        inv_dual_edge_length=inv_dual_edge_length,
-        z_dwdz_dd=dwdz_at_cells_on_model_levels,
-        z_graddiv_vn=horizontal_gradient_of_normal_wind_divergence,
+    # scaling_factor_for_3d_divdamp is zero for k < kstart_dd3d, where dwdz_at_cells_on_model_levels is not computed.
+    horizontal_gradient_of_total_divergence = concat_where(
+        kstart_dd3d <= dims.KDim,
+        _add_vertical_wind_derivative_to_divergence_damping(
+            hmask_dd3d=horizontal_mask_for_3d_divdamp,
+            scalfac_dd3d=scaling_factor_for_3d_divdamp,
+            inv_dual_edge_length=inv_dual_edge_length,
+            z_dwdz_dd=dwdz_at_cells_on_model_levels,
+            z_graddiv_vn=horizontal_gradient_of_normal_wind_divergence,
+        ),
+        horizontal_gradient_of_normal_wind_divergence,
     )
 
     next_vn = _add_temporal_tendencies_to_vn_by_interpolating_between_time_levels(
@@ -572,6 +574,7 @@ def apply_divergence_damping_and_update_vn(
     second_order_divdamp_factor: wpfloat,
     max_nudging_coefficient: wpfloat,
     wp_eps: wpfloat,
+    kstart_dd3d: gtx.int32,
     horizontal_start: gtx.int32,
     horizontal_end: gtx.int32,
     vertical_start: gtx.int32,
@@ -651,6 +654,7 @@ def apply_divergence_damping_and_update_vn(
         second_order_divdamp_factor=second_order_divdamp_factor,
         max_nudging_coefficient=max_nudging_coefficient,
         wp_eps=wp_eps,
+        kstart_dd3d=kstart_dd3d,
         out=next_vn,
         domain={
             dims.EdgeDim: (horizontal_start, horizontal_end),

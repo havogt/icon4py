@@ -522,6 +522,11 @@ class SolveNonhydro(component.Component):
         self._edge_geometry = edge_geometry
         self._cell_params = cell_geometry
         self._determine_local_domains()
+        scalfac_dd3d = self._metric_state_nonhydro.scaling_factor_for_3d_divdamp.asnumpy()
+        levels_with_3d_divdamp = scalfac_dd3d.nonzero()[0]
+        self._kstart_dd3d = gtx.int32(
+            levels_with_3d_divdamp[0] if levels_with_3d_divdamp.size else self._grid.num_levels
+        )
 
         self._compute_exner_from_rhotheta_in_lateral_boundary = setup_program(
             backend=backend,
@@ -637,6 +642,7 @@ class SolveNonhydro(component.Component):
                 "mean_cell_area": ta.wpfloat(self._cell_params.mean_cell_area),
                 "max_nudging_coefficient": ta.wpfloat(max_nudging_coefficient),
                 "wp_eps": constants.WP_EPS,
+                "kstart_dd3d": self._kstart_dd3d,
             },
             variants={
                 "apply_2nd_order_divergence_damping": [False, True],
@@ -730,6 +736,7 @@ class SolveNonhydro(component.Component):
             vertical_sizes={
                 "end_index_of_damping_layer": self._vertical_params.end_index_of_damping_layer,
                 "kstart_moist": self._vertical_params.kstart_moist,
+                "kstart_dd3d": self._kstart_dd3d,
                 "flat_level_index_plus1": gtx.int32(self._vertical_params.nflatlev + 1),
                 "vertical_start_index_model_top": gtx.int32(0),
                 "vertical_end_index_model_surface": gtx.int32(self._grid.num_levels + 1),

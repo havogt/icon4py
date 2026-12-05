@@ -79,6 +79,7 @@ class TestApplyDivergenceDampingAndUpdateVn(test_helpers.StencilTest):
         second_order_divdamp_factor: ta.wpfloat,
         max_nudging_coefficient: ta.wpfloat,
         wp_eps: ta.wpfloat,
+        kstart_dd3d: gtx.int32,
         horizontal_start: gtx.int32,
         horizontal_end: gtx.int32,
         vertical_start: gtx.int32,
@@ -98,11 +99,16 @@ class TestApplyDivergenceDampingAndUpdateVn(test_helpers.StencilTest):
             dwdz_at_edges_on_model_levels[:, 1] - dwdz_at_edges_on_model_levels[:, 0]
         )
 
-        horizontal_gradient_of_total_divergence = horizontal_gradient_of_normal_wind_divergence + (
-            horizontal_mask_for_3d_divdamp
-            * scaling_factor_for_3d_divdamp
-            * inv_dual_edge_length
-            * weighted_dwdz_at_edges_on_model_levels
+        horizontal_gradient_of_total_divergence = np.where(
+            np.arange(horizontal_gradient_of_normal_wind_divergence.shape[1]) >= kstart_dd3d,
+            horizontal_gradient_of_normal_wind_divergence
+            + (
+                horizontal_mask_for_3d_divdamp
+                * scaling_factor_for_3d_divdamp
+                * inv_dual_edge_length
+                * weighted_dwdz_at_edges_on_model_levels
+            ),
+            horizontal_gradient_of_normal_wind_divergence,
         )
 
         next_vn = np.where(
@@ -291,6 +297,7 @@ class TestApplyDivergenceDampingAndUpdateVn(test_helpers.StencilTest):
             second_order_divdamp_factor=second_order_divdamp_factor,
             max_nudging_coefficient=max_nudging_coefficient,
             wp_eps=wp_eps,
+            kstart_dd3d=grid.num_levels // 3,
             horizontal_start=start_edge_nudging_level_2,
             horizontal_end=end_edge_local,
             vertical_start=0,

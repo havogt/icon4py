@@ -432,6 +432,7 @@ def vertically_implicit_solver_at_predictor_step(
     at_first_substep: bool,
     end_index_of_damping_layer: gtx.int32,
     kstart_moist: gtx.int32,
+    kstart_dd3d: gtx.int32,
     flat_level_index_plus1: gtx.int32,
     start_cell_index_nudging: gtx.int32,
     end_cell_index_local: gtx.int32,
@@ -531,7 +532,7 @@ def vertically_implicit_solver_at_predictor_step(
             },
             {
                 dims.CellDim: (start_cell_index_nudging, end_cell_index_local),
-                dims.KDim: (vertical_start_index_model_top, vertical_end_index_model_surface - 1),
+                dims.KDim: (kstart_dd3d, vertical_end_index_model_surface - 1),
             },
             {
                 dims.CellDim: (start_cell_index_nudging, end_cell_index_local),

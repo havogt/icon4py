@@ -42,6 +42,11 @@ if TYPE_CHECKING:
     from icon4py.model.testing import serialbox as sb
 
 
+def _kstart_dd3d(metrics_savepoint: sb.MetricSavepoint, grid: base_grid.Grid) -> gtx.int32:
+    levels = metrics_savepoint.scalfac_dd3d().asnumpy().nonzero()[0]
+    return gtx.int32(levels[0] if levels.size else grid.num_levels)
+
+
 @pytest.mark.datatest
 @pytest.mark.single_precision_ready
 @pytest.mark.parametrize("experiment_description", [test_defs.Experiments.MCH_CH_R04B09])
@@ -1598,6 +1603,7 @@ def test_apply_divergence_damping_and_update_vn(  # noqa: PLR0917 [too-many-posi
         second_order_divdamp_factor=second_order_divdamp_factor,
         max_nudging_coefficient=wpfloat(experiment.config.interpolation.max_nudging_coefficient),
         wp_eps=constants.WP_EPS,
+        kstart_dd3d=_kstart_dd3d(metrics_savepoint, icon_grid),
         horizontal_start=start_edge_nudging_level_2,
         horizontal_end=end_edge_local,
         vertical_start=gtx.int32(0),
@@ -1921,7 +1927,6 @@ def test_vertically_implicit_solver_at_predictor_step(  # noqa: PLR0917 [too-man
     sp_nh_exit = savepoint_nonhydro_exit
     sp_stencil_init = savepoint_vertically_implicit_dycore_solver_init
     config = experiment.config.nonhydrostatic
-    xp = data_alloc.import_array_ns(backend)
 
     vertical_config = experiment.config.vertical_grid
     vertical_params = utils.create_vertical_params(vertical_config, grid_savepoint)
@@ -2018,6 +2023,7 @@ def test_vertically_implicit_solver_at_predictor_step(  # noqa: PLR0917 [too-man
         at_first_substep=at_first_substep,
         end_index_of_damping_layer=grid_savepoint.nrdmax(),
         kstart_moist=vertical_params.kstart_moist,
+        kstart_dd3d=_kstart_dd3d(metrics_savepoint, icon_grid),
         flat_level_index_plus1=gtx.int32(vertical_params.nflatlev + 1),
         start_cell_index_nudging=start_cell_nudging,
         end_cell_index_local=end_cell_local,
@@ -2048,20 +2054,9 @@ def test_vertically_implicit_solver_at_predictor_step(  # noqa: PLR0917 [too-man
     )
     test_utils.assert_dallclose(next_theta_v.asnumpy(), theta_v_ref.asnumpy())
 
-    # In ICON, z_dwdz_dd is computed from starting_vertical_index_for_3d_divdamp (kstart_dd3d in ICON).
-    # serialized data of z_dwdz_dd can contain garbage value when k < starting_vertical_index_for_3d_divdamp.
-    # Since dwdz_at_cells_on_model_levels is computed for all levels in icon4py, we have to
-    # manually set the reference equal to zero when k < starting_vertical_index_for_3d_divdamp.
-    starting_vertical_index_for_3d_divdamp = (
-        xp.min(xp.where(metrics_savepoint.scaling_factor_for_3d_divdamp().ndarray > 0.0))[0]
-        if config.divdamp_type == 32
-        else 0
-    )
-    z_dwdz_dd_ref_with_zero_in_2d_divdamp_layers = z_dwdz_dd_ref.asnumpy()
-    z_dwdz_dd_ref_with_zero_in_2d_divdamp_layers[0:starting_vertical_index_for_3d_divdamp] = 0.0
     test_utils.assert_dallclose(
         dwdz_at_cells_on_model_levels.asnumpy()[start_cell_nudging:, :],
-        z_dwdz_dd_ref_with_zero_in_2d_divdamp_layers[start_cell_nudging:, :],
+        z_dwdz_dd_ref.asnumpy()[start_cell_nudging:, :],
         atol=1.0e-16 if test_utils.wp_is_dp else 2.0e-7,
     )
 
