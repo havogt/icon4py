@@ -8,7 +8,7 @@
 
 
 import gt4py.next as gtx
-from gt4py.next import astype
+from gt4py.next import astype, broadcast
 from gt4py.next.experimental import concat_where
 
 from icon4py.model.atmosphere.dycore.stencils.add_analysis_increments_from_data_assimilation import (
@@ -197,10 +197,7 @@ def solve_w(
             dtime=dtime,
             cpd=cpd,
         ),
-        (
-            value_of_size_on_cells_on_half_levels_vp(vpfloat("0.0"), z_alpha),
-            value_of_size_on_cells_on_half_levels_wp(wpfloat("0.0"), z_w_expl),
-        ),
+        (broadcast(vpfloat("0.0"), (dims.CellDim,)), broadcast(wpfloat("0.0"), (dims.CellDim,))),
     )
     next_w = concat_where(
         dims.KHalfDim < last_inner_level,
