@@ -8,7 +8,7 @@
 
 
 import gt4py.next as gtx
-from gt4py.next import astype
+from gt4py.next import astype, broadcast
 from gt4py.next.experimental import concat_where
 
 from icon4py.model.atmosphere.dycore.stencils.add_analysis_increments_from_data_assimilation import (
@@ -283,7 +283,7 @@ def _vertically_implicit_solver_at_predictor_step(
             -astype(contravariant_correction_at_cells_on_half_levels, wpfloat)
             + exner_w_explicit_weight_parameter * current_w
         ),
-        value_of_size_on_cells_on_half_levels_wp(wpfloat("0.0"), current_w),
+        broadcast(wpfloat("0.0"), (dims.CellDim,)),
     )
 
     (
@@ -627,7 +627,7 @@ def _vertically_implicit_solver_at_corrector_step(
             -astype(contravariant_correction_at_cells_on_half_levels, wpfloat)
             + exner_w_explicit_weight_parameter * current_w
         ),
-        value_of_size_on_cells_on_half_levels_wp(wpfloat("0.0"), current_w),
+        broadcast(wpfloat("0.0"), (dims.CellDim,)),
     )
     (
         tridiagonal_beta_coeff_at_cells_on_model_levels,
