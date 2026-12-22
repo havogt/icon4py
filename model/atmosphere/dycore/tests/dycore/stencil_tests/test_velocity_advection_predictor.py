@@ -5,6 +5,7 @@
 #
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
+import os
 from typing import Any
 
 import gt4py.next as gtx
@@ -354,7 +355,7 @@ class TestComputeVelocityAdvectionInPredictorStep(stencil_tests.StencilTest):
         dtime = 2.0
 
         # values are set to reflect the MCH ch1 experiment. Changing them changes the runtime
-        nflatlev = 5
+        nflatlev = int(os.environ.get("ICON4PY_BENCH_NFLATLEV", "5"))
         end_index_of_damping_layer = 12
 
         edge_domain = h_grid.domain(dims.EdgeDim)
