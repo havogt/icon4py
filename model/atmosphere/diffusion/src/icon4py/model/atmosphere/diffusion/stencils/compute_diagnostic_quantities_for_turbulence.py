@@ -52,12 +52,9 @@ def _compute_diagnostic_quantities_for_turbulence(
     geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
     diff_multfac_smag: gtx.Field[gtx.Dims[dims.KDim], vpfloat],
     wgtfac_c: fa.CellKHalfField[vpfloat],
-    w_old: fa.CellKHalfField[wpfloat],
+    w: fa.CellKHalfField[wpfloat],
     geofac_grg_x: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
     geofac_grg_y: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
-    compute_hgrad_w: bool,
-    dwdx: fa.CellKHalfField[vpfloat],
-    dwdy: fa.CellKHalfField[vpfloat],
 ) -> tuple[
     fa.CellKHalfField[vpfloat],
     fa.CellKHalfField[vpfloat],
@@ -68,12 +65,8 @@ def _compute_diagnostic_quantities_for_turbulence(
         kh_smag, vn, e_bln_c_s, geofac_div, diff_multfac_smag, wgtfac_c
     )
 
-    dwdx, dwdy = (
-        cell_horizontal_gradients_by_green_gauss_method_on_half_levels(
-            w_old, geofac_grg_x, geofac_grg_y
-        )
-        if compute_hgrad_w
-        else (dwdx, dwdy)
+    dwdx, dwdy = cell_horizontal_gradients_by_green_gauss_method_on_half_levels(
+        w, geofac_grg_x, geofac_grg_y
     )
 
     return div_ic, hdef_ic, dwdx, dwdy

@@ -17,9 +17,6 @@ from icon4py.model.atmosphere.diffusion.stencils.apply_diffusion_to_w import _ap
 from icon4py.model.atmosphere.diffusion.stencils.calculate_enhanced_diffusion_coefficients_for_grid_point_cold_pools import (
     _calculate_enhanced_diffusion_coefficients_for_grid_point_cold_pools,
 )
-from icon4py.model.atmosphere.diffusion.stencils.compute_diagnostic_quantities_for_turbulence import (
-    _compute_diagnostic_quantities_for_turbulence,
-)
 from icon4py.model.common import dimension as dims, field_type_aliases as fa
 from icon4py.model.common.type_alias import vpfloat, wpfloat
 
@@ -43,13 +40,7 @@ def _apply_diffusion_to_prognostic_fields(
     smag_limit: fa.KField[vpfloat],
     smag_offset: vpfloat,
     vn_in: fa.EdgeKField[wpfloat],
-    e_bln_c_s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
     geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
-    diff_multfac_smag: gtx.Field[gtx.Dims[dims.KDim], vpfloat],
-    wgtfac_c: fa.CellKHalfField[vpfloat],
-    div_ic: fa.CellKHalfField[vpfloat],
-    hdef_ic: fa.CellKHalfField[vpfloat],
-    compute_flow_deformation: bool,
     u_vert: fa.VertexKField[vpfloat],
     v_vert: fa.VertexKField[vpfloat],
     primal_normal_vert_x: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2C2VDim], wpfloat],
@@ -66,12 +57,7 @@ def _apply_diffusion_to_prognostic_fields(
     limited_area: bool,
     area: fa.CellField[wpfloat],
     geofac_n2s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
-    geofac_grg_x: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
-    geofac_grg_y: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
     w_old: fa.CellKHalfField[wpfloat],
-    compute_hgrad_w: bool,
-    dwdx: fa.CellKHalfField[vpfloat],
-    dwdy: fa.CellKHalfField[vpfloat],
     diff_multfac_w: wpfloat,
     diff_multfac_n2w: fa.KHalfField[wpfloat],
     nrdmax: gtx.int32,
@@ -94,19 +80,14 @@ def _apply_diffusion_to_prognostic_fields(
 ) -> tuple[
     fa.EdgeKField[wpfloat],
     fa.CellKHalfField[wpfloat],
-    fa.CellKHalfField[vpfloat],
-    fa.CellKHalfField[vpfloat],
     fa.CellKField[wpfloat],
     fa.CellKField[wpfloat],
-    fa.CellKHalfField[vpfloat],
-    fa.CellKHalfField[vpfloat],
 ]:
     """Numerical diffusion of the prognostic fields vn, w, theta_v and exner.
 
-    Composes the Smagorinsky limiter, the turbulence diagnostics (flow deformation
-    and, when enabled, the horizontal wind gradients), the diffusion of the normal
-    wind, the diffusion of the vertical wind, and the diffusion of theta_v and exner
-    with the grid-point cold-pool enhancement of the diffusion coefficient inlined.
+    Composes the Smagorinsky limiter, the diffusion of the normal wind, the diffusion
+    of the vertical wind, and the diffusion of theta_v and exner with the grid-point
+    cold-pool enhancement of the diffusion coefficient inlined.
 
     Note:
         The enhanced diffusion coefficient is now an intermediate variable internal
@@ -116,25 +97,6 @@ def _apply_diffusion_to_prognostic_fields(
         ported, the enhanced coefficient must be exposed as an output again.
     """
     kh_smag_limited = _limit_smag_coefficients(kh_smag, smag_limit, smag_offset)
-
-    div_ic, hdef_ic, dwdx, dwdy = (
-        _compute_diagnostic_quantities_for_turbulence(
-            kh_smag=kh_smag,
-            vn=vn_in,
-            e_bln_c_s=e_bln_c_s,
-            geofac_div=geofac_div,
-            diff_multfac_smag=diff_multfac_smag,
-            wgtfac_c=wgtfac_c,
-            w_old=w_old,
-            geofac_grg_x=geofac_grg_x,
-            geofac_grg_y=geofac_grg_y,
-            compute_hgrad_w=compute_hgrad_w,
-            dwdx=dwdx,
-            dwdy=dwdy,
-        )
-        if compute_flow_deformation
-        else (div_ic, hdef_ic, dwdx, dwdy)
-    )
 
     vn = _apply_diffusion_to_vn(
         u_vert=u_vert,
@@ -197,7 +159,7 @@ def _apply_diffusion_to_prognostic_fields(
         else (theta_v, exner)
     )
 
-    return vn, w, dwdx, dwdy, theta_v, exner, div_ic, hdef_ic
+    return vn, w, theta_v, exner
 
 
 @gtx.program(grid_type=gtx.GridType.UNSTRUCTURED)
@@ -206,10 +168,7 @@ def apply_diffusion_to_prognostic_fields(
     smag_limit: fa.KField[vpfloat],
     smag_offset: vpfloat,
     vn_in: fa.EdgeKField[wpfloat],
-    e_bln_c_s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
     geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
-    diff_multfac_smag: gtx.Field[gtx.Dims[dims.KDim], vpfloat],
-    wgtfac_c: fa.CellKHalfField[vpfloat],
     u_vert: fa.VertexKField[vpfloat],
     v_vert: fa.VertexKField[vpfloat],
     primal_normal_vert_x: gtx.Field[gtx.Dims[dims.EdgeDim, dims.E2C2VDim], wpfloat],
@@ -224,12 +183,7 @@ def apply_diffusion_to_prognostic_fields(
     fac_bdydiff_v: wpfloat,
     area: fa.CellField[wpfloat],
     geofac_n2s: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
-    geofac_grg_x: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
-    geofac_grg_y: gtx.Field[gtx.Dims[dims.CellDim, dims.C2E2CODim], wpfloat],
     w_old: fa.CellKHalfField[wpfloat],
-    compute_hgrad_w: bool,
-    dwdx: fa.CellKHalfField[vpfloat],
-    dwdy: fa.CellKHalfField[vpfloat],
     diff_multfac_w: wpfloat,
     diff_multfac_n2w: fa.KHalfField[wpfloat],
     theta_v_in: fa.CellKField[wpfloat],
@@ -246,13 +200,10 @@ def apply_diffusion_to_prognostic_fields(
     smallest_vpfloat: vpfloat,
     rd_o_cvd: vpfloat,
     apply_zdiffusion_t: bool,
-    compute_flow_deformation: bool,
     apply_to_temperature: bool,
     limited_area: bool,
     vn: fa.EdgeKField[wpfloat],
     w: fa.CellKHalfField[wpfloat],
-    div_ic: fa.CellKHalfField[vpfloat],
-    hdef_ic: fa.CellKHalfField[vpfloat],
     start_2nd_nudge_line_idx_e: gtx.int32,
     nrdmax: gtx.int32,
     nlev: gtx.int32,
@@ -260,8 +211,6 @@ def apply_diffusion_to_prognostic_fields(
     w_horizontal_end: gtx.int32,
     edge_horizontal_start: gtx.int32,
     edge_horizontal_end: gtx.int32,
-    hgrad_w_horizontal_start: gtx.int32,
-    hgrad_w_horizontal_end: gtx.int32,
     cell_horizontal_start: gtx.int32,
     cell_horizontal_end: gtx.int32,
     vertical_start: gtx.int32,
@@ -272,13 +221,7 @@ def apply_diffusion_to_prognostic_fields(
         smag_limit=smag_limit,
         smag_offset=smag_offset,
         vn_in=vn_in,
-        e_bln_c_s=e_bln_c_s,
         geofac_div=geofac_div,
-        diff_multfac_smag=diff_multfac_smag,
-        wgtfac_c=wgtfac_c,
-        div_ic=div_ic,
-        hdef_ic=hdef_ic,
-        compute_flow_deformation=compute_flow_deformation,
         u_vert=u_vert,
         v_vert=v_vert,
         primal_normal_vert_x=primal_normal_vert_x,
@@ -295,12 +238,7 @@ def apply_diffusion_to_prognostic_fields(
         limited_area=limited_area,
         area=area,
         geofac_n2s=geofac_n2s,
-        geofac_grg_x=geofac_grg_x,
-        geofac_grg_y=geofac_grg_y,
         w_old=w_old,
-        compute_hgrad_w=compute_hgrad_w,
-        dwdx=dwdx,
-        dwdy=dwdy,
         diff_multfac_w=diff_multfac_w,
         diff_multfac_n2w=diff_multfac_n2w,
         nrdmax=nrdmax,
@@ -320,7 +258,7 @@ def apply_diffusion_to_prognostic_fields(
         apply_zdiffusion_t=apply_zdiffusion_t,
         apply_to_temperature=apply_to_temperature,
         nlev=nlev,
-        out=(vn, w, dwdx, dwdy, theta_v, exner, div_ic, hdef_ic),
+        out=(vn, w, theta_v, exner),
         domain=(
             {
                 dims.EdgeDim: (edge_horizontal_start, edge_horizontal_end),
@@ -331,28 +269,12 @@ def apply_diffusion_to_prognostic_fields(
                 dims.KHalfDim: (vertical_start, vertical_end),
             },
             {
-                dims.CellDim: (hgrad_w_horizontal_start, hgrad_w_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
-            },
-            {
-                dims.CellDim: (hgrad_w_horizontal_start, hgrad_w_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
-            },
-            {
                 dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
                 dims.KDim: (vertical_start, vertical_end),
             },
             {
                 dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
                 dims.KDim: (vertical_start, vertical_end),
-            },
-            {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
-            },
-            {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
-                dims.KHalfDim: (vertical_start + 1, vertical_end),
             },
         ),
     )

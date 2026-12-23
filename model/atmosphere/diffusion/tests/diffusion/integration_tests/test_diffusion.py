@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import collections
+import dataclasses
 
 import gt4py.next.typing as gtx_typing
 import numpy as np
@@ -365,6 +366,7 @@ def test_verify_diffusion_init_against_savepoint(  # noqa: PLR0917 [too-many-pos
 @pytest.mark.datatest
 @pytest.mark.single_precision_ready
 @pytest.mark.embedded_remap_error
+@pytest.mark.parametrize("compute_turbulence_input", [True, False])
 @pytest.mark.parametrize(
     "experiment_description, step_date_init, step_date_exit",
     [
@@ -382,6 +384,7 @@ def test_verify_diffusion_init_against_savepoint(  # noqa: PLR0917 [too-many-pos
 )
 def test_run_diffusion_single_step(  # noqa: PLR0917 [too-many-positional-arguments]
     experiment,
+    compute_turbulence_input,
     step_date_init,
     step_date_exit,
     savepoint_diffusion_init,
@@ -409,6 +412,13 @@ def test_run_diffusion_single_step(  # noqa: PLR0917 [too-many-positional-argume
     )
 
     config = experiment.config.diffusion
+    if not compute_turbulence_input:
+        config = dataclasses.replace(
+            config,
+            shear_type=diffusion.TurbulenceShearForcingType.VERTICAL_OF_HORIZONTAL_WIND,
+            a_hshr=0.0,
+            loutshs=False,
+        )
     additional_parameters = diffusion.DiffusionParams(config)
 
     assert experiment.config.interpolation.max_nudging_coefficient is not None
@@ -431,6 +441,13 @@ def test_run_diffusion_single_step(  # noqa: PLR0917 [too-many-positional-argume
 
     diffusion_granule.run(*diffusion_views(prognostic_state, diagnostic_state, dtime))
     verify_diffusion_fields(config, diagnostic_state, prognostic_state, savepoint_diffusion_exit)
+    if not compute_turbulence_input:
+        for name in ("hdef_ic", "div_ic", "dwdx", "dwdy"):
+            np.testing.assert_array_equal(
+                getattr(diagnostic_state, name).asnumpy(),
+                getattr(savepoint_diffusion_init, name)().asnumpy(),
+                err_msg=name,
+            )
 
 
 @pytest.mark.datatest

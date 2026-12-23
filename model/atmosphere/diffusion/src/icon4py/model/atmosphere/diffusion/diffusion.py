@@ -25,6 +25,9 @@ from icon4py.model.atmosphere.diffusion.diffusion_utils import (
     scale_k,
     setup_fields_for_initial_step,
 )
+from icon4py.model.atmosphere.diffusion.stencils.apply_diffusion_and_compute_turbulence_input import (
+    apply_diffusion_and_compute_turbulence_input,
+)
 from icon4py.model.atmosphere.diffusion.stencils.apply_diffusion_to_prognostic_fields import (
     apply_diffusion_to_prognostic_fields,
 )
@@ -566,73 +569,92 @@ class Diffusion(component.Component):
             offset_provider=self._grid.connectivities,
         )
 
-        compute_flow_deformation = (
+        #: whether `run` writes hdef_ic and div_ic
+        self._compute_turbulence_input: bool = (
             self.config.shear_type
             >= TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_WIND
             or self.config.loutshs
             or self.config.a_hshr > 0.0
         )
-        compute_hgrad_w = (
-            self.config.shear_type
-            == TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_VERTICAL_WIND
-        )
-        self.apply_diffusion_to_prognostic_fields = setup_program(
-            backend=backend,
-            program=apply_diffusion_to_prognostic_fields,
-            constant_args={
-                "e_bln_c_s": self._interpolation_state.e_bln_c_s,
-                "geofac_div": self._interpolation_state.geofac_div,
-                "wgtfac_c": self._metric_state.wgtfac_c,
-                "primal_normal_vert_x": self._edge_params.primal_normal_vert[0],
-                "primal_normal_vert_y": self._edge_params.primal_normal_vert[1],
-                "inv_vert_vert_length": self._edge_params.inverse_vertex_vertex_lengths,
-                "inv_primal_edge_length": self._edge_params.inverse_primal_edge_lengths,
-                "area_edge": self._edge_params.edge_areas,
-                "nudgecoeff_e": self._interpolation_state.nudgecoeff_e,
-                "nudgezone_diff": self.nudgezone_diff,
-                "fac_bdydiff_v": self.fac_bdydiff_v,
-                "limited_area": self._grid.limited_area,
-                "geofac_n2s": self._interpolation_state.geofac_n2s,
-                "geofac_grg_x": self._interpolation_state.geofac_grg_x,
-                "geofac_grg_y": self._interpolation_state.geofac_grg_y,
-                "area": self._cell_params.area,
-                "diff_multfac_w": self.diff_multfac_w,
-                "compute_hgrad_w": compute_hgrad_w,
-                "theta_ref_mc": self._metric_state.theta_ref_mc,
-                "thresh_tdiff": self.thresh_tdiff,
-                "smallest_vpfloat": constants.VP_NEG_HUGE,
-                "zd_vertoffset": self._metric_state.zd_vertoffset,
-                "zd_diffcoef": self._metric_state.zd_diffcoef,
-                "vcoef": self._metric_state.zd_intcoef,
-                "geofac_n2s_c": self._interpolation_state.geofac_n2s_c,
-                "geofac_n2s_nbh": self._interpolation_state.geofac_n2s_nbh,
-                "inv_dual_edge_length": self._edge_params.inverse_dual_edge_lengths,
-                "apply_zdiffusion_t": self.config.apply_zdiffusion_t,
-                "rd_o_cvd": self.rd_o_cvd,
-                "compute_flow_deformation": compute_flow_deformation,
-                "apply_to_temperature": self.config.apply_to_temperature,
-            },
-            horizontal_sizes={
-                "edge_horizontal_start": self._edge_start_lateral_boundary_level_5,
-                "edge_horizontal_end": self._edge_end_local,
-                "start_2nd_nudge_line_idx_e": self._edge_start_nudging_level_2,
-                "hgrad_w_horizontal_start": self._horizontal_start_index_w_diffusion,
-                "hgrad_w_horizontal_end": self._cell_end_halo,
-                "cell_horizontal_start": self._cell_start_nudging,
-                "cell_horizontal_end": self._cell_end_local,
-                "w_horizontal_start": self._cell_start_interior,
-                "w_horizontal_end": self._cell_end_local,
-            },
-            vertical_sizes={
-                "vertical_start": gtx.int32(0),
-                "vertical_end": gtx.int32(self._grid.num_levels),
-                "nrdmax": gtx.int32(
-                    self._vertical_grid.end_index_of_damping_layer + 1
-                ),  # +1 since Fortran includes boundaries
-                "nlev": gtx.int32(self._grid.num_levels),
-            },
-            offset_provider=self._grid.connectivities,
-        )
+        diffusion_args: dict[str, gtx.Field | gtx_typing.Scalar] = {
+            "geofac_div": self._interpolation_state.geofac_div,
+            "primal_normal_vert_x": self._edge_params.primal_normal_vert[0],
+            "primal_normal_vert_y": self._edge_params.primal_normal_vert[1],
+            "inv_vert_vert_length": self._edge_params.inverse_vertex_vertex_lengths,
+            "inv_primal_edge_length": self._edge_params.inverse_primal_edge_lengths,
+            "area_edge": self._edge_params.edge_areas,
+            "nudgecoeff_e": self._interpolation_state.nudgecoeff_e,
+            "nudgezone_diff": self.nudgezone_diff,
+            "fac_bdydiff_v": self.fac_bdydiff_v,
+            "limited_area": self._grid.limited_area,
+            "geofac_n2s": self._interpolation_state.geofac_n2s,
+            "area": self._cell_params.area,
+            "diff_multfac_w": self.diff_multfac_w,
+            "theta_ref_mc": self._metric_state.theta_ref_mc,
+            "thresh_tdiff": self.thresh_tdiff,
+            "smallest_vpfloat": constants.VP_NEG_HUGE,
+            "zd_vertoffset": self._metric_state.zd_vertoffset,
+            "zd_diffcoef": self._metric_state.zd_diffcoef,
+            "vcoef": self._metric_state.zd_intcoef,
+            "geofac_n2s_c": self._interpolation_state.geofac_n2s_c,
+            "geofac_n2s_nbh": self._interpolation_state.geofac_n2s_nbh,
+            "inv_dual_edge_length": self._edge_params.inverse_dual_edge_lengths,
+            "apply_zdiffusion_t": self.config.apply_zdiffusion_t,
+            "rd_o_cvd": self.rd_o_cvd,
+            "apply_to_temperature": self.config.apply_to_temperature,
+        }
+        diffusion_horizontal_sizes = {
+            "edge_horizontal_start": self._edge_start_lateral_boundary_level_5,
+            "edge_horizontal_end": self._edge_end_local,
+            "start_2nd_nudge_line_idx_e": self._edge_start_nudging_level_2,
+            "cell_horizontal_start": self._cell_start_nudging,
+            "cell_horizontal_end": self._cell_end_local,
+            "w_horizontal_start": self._cell_start_interior,
+            "w_horizontal_end": self._cell_end_local,
+        }
+        diffusion_vertical_sizes = {
+            "vertical_start": gtx.int32(0),
+            "vertical_end": gtx.int32(self._grid.num_levels),
+            "nrdmax": gtx.int32(
+                self._vertical_grid.end_index_of_damping_layer + 1
+            ),  # +1 since Fortran includes boundaries
+            "nlev": gtx.int32(self._grid.num_levels),
+        }
+        if self._compute_turbulence_input:
+            compute_hgrad_w = (
+                self.config.shear_type
+                == TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_VERTICAL_WIND
+            )
+            self.apply_diffusion_to_prognostic_fields = setup_program(
+                backend=backend,
+                program=apply_diffusion_and_compute_turbulence_input,
+                constant_args={
+                    **diffusion_args,
+                    "e_bln_c_s": self._interpolation_state.e_bln_c_s,
+                    "wgtfac_c": self._metric_state.wgtfac_c,
+                    "geofac_grg_x": self._interpolation_state.geofac_grg_x,
+                    "geofac_grg_y": self._interpolation_state.geofac_grg_y,
+                },
+                horizontal_sizes={
+                    **diffusion_horizontal_sizes,
+                    "hgrad_w_horizontal_start": self._horizontal_start_index_w_diffusion,
+                    # an empty domain leaves dwdx and dwdy untouched
+                    "hgrad_w_horizontal_end": self._cell_end_halo
+                    if compute_hgrad_w
+                    else self._horizontal_start_index_w_diffusion,
+                },
+                vertical_sizes=diffusion_vertical_sizes,
+                offset_provider=self._grid.connectivities,
+            )
+        else:
+            self.apply_diffusion_to_prognostic_fields = setup_program(
+                backend=backend,
+                program=apply_diffusion_to_prognostic_fields,
+                constant_args=diffusion_args,
+                horizontal_sizes=diffusion_horizontal_sizes,
+                vertical_sizes=diffusion_vertical_sizes,
+                offset_provider=self._grid.connectivities,
+            )
         self.copy_field_on_cell_k = setup_program(
             backend=backend,
             program=generic_math_operations.copy_field_on_cell_k,
@@ -883,13 +905,23 @@ class Diffusion(component.Component):
         self.copy_field_on_cell_k(field=output.theta_v, output_field=self.theta_v_tmp)
         log.debug("copying prognostic fields vn, w, theta_v: end")
 
+        turbulence_args = (
+            {
+                "diff_multfac_smag": self.diff_multfac_smag,
+                "hdef_ic": output.hdef_ic,
+                "div_ic": output.div_ic,
+                "dwdx": output.dwdx,
+                "dwdy": output.dwdy,
+            }
+            if self._compute_turbulence_input
+            else {}
+        )
         log.debug("running diffusion program (diffuse_prognostic_fields): start")
         self.apply_diffusion_to_prognostic_fields(
             kh_smag=self.kh_smag_e,
             smag_limit=smag_limit,
             smag_offset=smag_offset,
             vn_in=self.vn_tmp,
-            diff_multfac_smag=self.diff_multfac_smag,
             u_vert=self.u_vert,
             v_vert=self.v_vert,
             z_nabla2_e=self.z_nabla2_e,
@@ -899,12 +931,9 @@ class Diffusion(component.Component):
             theta_v_in=self.theta_v_tmp,
             vn=output.vn,
             w=output.w,
-            dwdx=output.dwdx,
-            dwdy=output.dwdy,
             theta_v=output.theta_v,
             exner=output.exner,
-            div_ic=output.div_ic,
-            hdef_ic=output.hdef_ic,
+            **turbulence_args,
         )
         log.debug("running diffusion program (diffuse_prognostic_fields): end")
 
