@@ -12,6 +12,7 @@
 # CPU only. ROOT keeps the clones and the venv for later runs.
 set -uo pipefail
 ulimit -c 0
+export MPICH_CC=gcc MPICH_CXX=g++
 ROOT=${ROOT:-$SCRATCH/halo-exchange-proto}
 CI=/capstor/store/cscs/userlab/cwci02/icon4py/ci/testdata
 mkdir -p $ROOT/bin $ROOT/testdata
