@@ -15,18 +15,20 @@ from typing import NamedTuple
 
 import gt4py.next as gtx
 from gt4py.next import max_over, maximum, minimum, neighbor_sum, where
-from gt4py.next.experimental import as_offset, concat_where
+from gt4py.next.experimental import as_offset, concat_where, halo_exchange
 
 from icon4py.model.common import dimension as dims, field_type_aliases as fa
-from icon4py.model.common.dimension import C2E2C, E2C, Koff
+from icon4py.model.common.dimension import C2E, C2E2C, E2C, E2C2V, Koff, V2E
 from icon4py.model.common.math.differential_operators import (
     DiamondDirection,
     DiamondLengths,
     RbfVectorCoefficients,
+    VertexVector,
     components_at_diamond_vertices,
     div,
     grad_n,
     horizontal_deformation,
+    nabla2_diamond,
     nabla2_khalf,
     nabla2_n,
     rbf_vector_at_vertices,
@@ -233,6 +235,62 @@ def diffused_theta_v_and_exner(
 
 
 @gtx.field_operator
+def _smagorinsky_coefficient_from_vertex_wind(  # noqa: PLR0917 [too-many-positional-arguments]
+    vertex_wind: VertexVector,
+    coefficients: DiffusionCoefficients,
+    primal_normal: DiamondDirection,
+    dual_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    tangent_orientation: fa.EdgeField[wpfloat],
+    dtime: wpfloat,
+) -> fa.EdgeKField[wpfloat]:
+    """`smagorinsky_coefficient` with the vertex wind passed in, so it can be exchanged first."""
+    vn1, vn2, vn3, vn4 = components_at_diamond_vertices(vertex_wind, primal_normal)
+    vt1, vt2, vt3, vt4 = components_at_diamond_vertices(vertex_wind, dual_normal)
+    deformation = horizontal_deformation(
+        vn1, vn2, vn3, vn4, vt1, vt2, vt3, vt4, tangent_orientation, lengths
+    )
+    return minimum(
+        maximum(0.0, coefficients.f_s * dtime * deformation - coefficients.kh_offset),
+        coefficients.kh_limit,
+    )
+
+
+@gtx.field_operator
+def _nabla2_diamond_from_vertex_wind(
+    psi: fa.EdgeKField[wpfloat],
+    vertex_wind: VertexVector,
+    primal_normal: DiamondDirection,
+    lengths: DiamondLengths,
+) -> fa.EdgeKField[wpfloat]:
+    """The diamond Laplacian of `psi` with the vertex wind passed in, so it can be exchanged first."""
+    vn1, vn2, vn3, vn4 = components_at_diamond_vertices(vertex_wind, primal_normal)
+    return nabla2_diamond(psi, vn1, vn2, vn3, vn4, lengths)
+
+
+@gtx.field_operator
+def _diffused_vn_from_first_laplacian(  # noqa: PLR0917 [too-many-positional-arguments]
+    vn: fa.EdgeKField[wpfloat],
+    nabla2_vn: fa.EdgeKField[wpfloat],
+    kh: fa.EdgeKField[wpfloat],
+    coefficients: DiffusionCoefficients,
+    rbf_coeff: RbfVectorCoefficients,
+    primal_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    edge_area: fa.EdgeField[wpfloat],
+) -> fa.EdgeKField[wpfloat]:
+    """`diffused_vn` with the first Laplacian passed in, so it can be exchanged first."""
+    return (
+        vn
+        + 4.0 * edge_area * kh * nabla2_vn
+        - 16.0
+        * coefficients.k4_dt
+        * edge_area**2
+        * nabla2_n(nabla2_vn, rbf_coeff, primal_normal, lengths)
+    )
+
+
+@gtx.field_operator
 def _diffusion_global_step(
     vn: fa.EdgeKField[wpfloat],
     w: fa.CellKHalfField[wpfloat],
@@ -269,6 +327,230 @@ def _diffusion_global_step(
         vn, coefficients, rbf_coeff, primal_normal, dual_normal, lengths, tangent_orientation, dtime
     )
     vn_new = diffused_vn(vn, kh, coefficients, rbf_coeff, primal_normal, lengths, edge_area)
+    w_new = diffused_w(
+        w, coefficients, cell_area, inv_dual_edge_length, geofac_div, nrdmax, num_levels
+    )
+    theta_v_new, exner_new = (
+        diffused_theta_v_and_exner(
+            theta_v,
+            exner,
+            kh,
+            theta_ref_mc,
+            cell_area,
+            inv_dual_edge_length,
+            geofac_div,
+            steep,
+            n2s,
+            thresh_tdiff,
+            smallest_coefficient,
+            rd_o_cvd,
+            num_levels,
+            apply_zdiffusion_t,
+        )
+        if apply_to_temperature
+        else (theta_v, exner)
+    )
+    return vn_new, w_new, theta_v_new, exner_new
+
+
+@gtx.field_operator
+def _diffusion_global_step_one_exchange(
+    vn: fa.EdgeKField[wpfloat],
+    w: fa.CellKHalfField[wpfloat],
+    theta_v: fa.CellKField[wpfloat],
+    exner: fa.CellKField[wpfloat],
+    coefficients: DiffusionCoefficients,
+    rbf_coeff: RbfVectorCoefficients,
+    primal_normal: DiamondDirection,
+    dual_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    tangent_orientation: fa.EdgeField[wpfloat],
+    inv_dual_edge_length: fa.EdgeField[wpfloat],
+    edge_area: fa.EdgeField[wpfloat],
+    cell_area: fa.CellField[wpfloat],
+    geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
+    n2s: CellNeighbourWeights,
+    theta_ref_mc: fa.CellKField[wpfloat],
+    steep: SteepPointInterpolation,
+    dtime: wpfloat,
+    thresh_tdiff: wpfloat,
+    smallest_coefficient: wpfloat,
+    rd_o_cvd: wpfloat,
+    nrdmax: gtx.int32,
+    num_levels: gtx.int32,
+    apply_to_temperature: bool,
+    apply_zdiffusion_t: bool,
+) -> tuple[
+    fa.EdgeKField[wpfloat],
+    fa.CellKHalfField[wpfloat],
+    fa.CellKField[wpfloat],
+    fa.CellKField[wpfloat],
+]:
+    """`_diffusion_global_step` with the first Laplacian of vn exchanged before the fourth-order term.
+
+    Requires embedded execution with a halo exchange runtime in the context.
+    """
+    kh = smagorinsky_coefficient(
+        vn, coefficients, rbf_coeff, primal_normal, dual_normal, lengths, tangent_orientation, dtime
+    )
+    nabla2_vn = halo_exchange(nabla2_n(vn, rbf_coeff, primal_normal, lengths), ((E2C2V, V2E),))
+    vn_new = _diffused_vn_from_first_laplacian(
+        vn, nabla2_vn, kh, coefficients, rbf_coeff, primal_normal, lengths, edge_area
+    )
+    w_new = diffused_w(
+        w, coefficients, cell_area, inv_dual_edge_length, geofac_div, nrdmax, num_levels
+    )
+    theta_v_new, exner_new = (
+        diffused_theta_v_and_exner(
+            theta_v,
+            exner,
+            kh,
+            theta_ref_mc,
+            cell_area,
+            inv_dual_edge_length,
+            geofac_div,
+            steep,
+            n2s,
+            thresh_tdiff,
+            smallest_coefficient,
+            rd_o_cvd,
+            num_levels,
+            apply_zdiffusion_t,
+        )
+        if apply_to_temperature
+        else (theta_v, exner)
+    )
+    return vn_new, w_new, theta_v_new, exner_new
+
+
+@gtx.field_operator
+def _diffusion_global_step_three_exchanges(
+    vn: fa.EdgeKField[wpfloat],
+    w: fa.CellKHalfField[wpfloat],
+    theta_v: fa.CellKField[wpfloat],
+    exner: fa.CellKField[wpfloat],
+    coefficients: DiffusionCoefficients,
+    rbf_coeff: RbfVectorCoefficients,
+    primal_normal: DiamondDirection,
+    dual_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    tangent_orientation: fa.EdgeField[wpfloat],
+    inv_dual_edge_length: fa.EdgeField[wpfloat],
+    edge_area: fa.EdgeField[wpfloat],
+    cell_area: fa.CellField[wpfloat],
+    geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
+    n2s: CellNeighbourWeights,
+    theta_ref_mc: fa.CellKField[wpfloat],
+    steep: SteepPointInterpolation,
+    dtime: wpfloat,
+    thresh_tdiff: wpfloat,
+    smallest_coefficient: wpfloat,
+    rd_o_cvd: wpfloat,
+    nrdmax: gtx.int32,
+    num_levels: gtx.int32,
+    apply_to_temperature: bool,
+    apply_zdiffusion_t: bool,
+) -> tuple[
+    fa.EdgeKField[wpfloat],
+    fa.CellKHalfField[wpfloat],
+    fa.CellKField[wpfloat],
+    fa.CellKField[wpfloat],
+]:
+    """`_diffusion_global_step` with the vertex wind of vn, the first Laplacian of vn and the vertex
+    wind of that Laplacian exchanged, the intermediates `Diffusion` exchanges between its stencils.
+
+    The vertex wind of vn is computed and exchanged once. Requires embedded execution with a halo
+    exchange runtime in the context.
+    """
+    vertex_wind = halo_exchange(
+        rbf_vector_at_vertices(vn, rbf_coeff), ((E2C2V,), (C2E, E2C2V))
+    )
+    kh = _smagorinsky_coefficient_from_vertex_wind(
+        vertex_wind, coefficients, primal_normal, dual_normal, lengths, tangent_orientation, dtime
+    )
+    nabla2_vn = halo_exchange(
+        _nabla2_diamond_from_vertex_wind(vn, vertex_wind, primal_normal, lengths), ((V2E,),)
+    )
+    vertex_wind_of_nabla2 = halo_exchange(rbf_vector_at_vertices(nabla2_vn, rbf_coeff), ((E2C2V,),))
+    vn_new = (
+        vn
+        + 4.0 * edge_area * kh * nabla2_vn
+        - 16.0
+        * coefficients.k4_dt
+        * edge_area**2
+        * _nabla2_diamond_from_vertex_wind(nabla2_vn, vertex_wind_of_nabla2, primal_normal, lengths)
+    )
+    w_new = diffused_w(
+        w, coefficients, cell_area, inv_dual_edge_length, geofac_div, nrdmax, num_levels
+    )
+    theta_v_new, exner_new = (
+        diffused_theta_v_and_exner(
+            theta_v,
+            exner,
+            kh,
+            theta_ref_mc,
+            cell_area,
+            inv_dual_edge_length,
+            geofac_div,
+            steep,
+            n2s,
+            thresh_tdiff,
+            smallest_coefficient,
+            rd_o_cvd,
+            num_levels,
+            apply_zdiffusion_t,
+        )
+        if apply_to_temperature
+        else (theta_v, exner)
+    )
+    return vn_new, w_new, theta_v_new, exner_new
+
+
+@gtx.field_operator
+def _diffusion_global_step_short_exchange(
+    vn: fa.EdgeKField[wpfloat],
+    w: fa.CellKHalfField[wpfloat],
+    theta_v: fa.CellKField[wpfloat],
+    exner: fa.CellKField[wpfloat],
+    coefficients: DiffusionCoefficients,
+    rbf_coeff: RbfVectorCoefficients,
+    primal_normal: DiamondDirection,
+    dual_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    tangent_orientation: fa.EdgeField[wpfloat],
+    inv_dual_edge_length: fa.EdgeField[wpfloat],
+    edge_area: fa.EdgeField[wpfloat],
+    cell_area: fa.CellField[wpfloat],
+    geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
+    n2s: CellNeighbourWeights,
+    theta_ref_mc: fa.CellKField[wpfloat],
+    steep: SteepPointInterpolation,
+    dtime: wpfloat,
+    thresh_tdiff: wpfloat,
+    smallest_coefficient: wpfloat,
+    rd_o_cvd: wpfloat,
+    nrdmax: gtx.int32,
+    num_levels: gtx.int32,
+    apply_to_temperature: bool,
+    apply_zdiffusion_t: bool,
+) -> tuple[
+    fa.EdgeKField[wpfloat],
+    fa.CellKHalfField[wpfloat],
+    fa.CellKField[wpfloat],
+    fa.CellKField[wpfloat],
+]:
+    """`_diffusion_global_step_one_exchange` with the extent `((E2C, C2E),)`, which does not cover
+    the edges around the diamond vertices that the fourth-order term reads.
+
+    Requires embedded execution with a halo exchange runtime in the context.
+    """
+    kh = smagorinsky_coefficient(
+        vn, coefficients, rbf_coeff, primal_normal, dual_normal, lengths, tangent_orientation, dtime
+    )
+    nabla2_vn = halo_exchange(nabla2_n(vn, rbf_coeff, primal_normal, lengths), ((E2C, C2E),))
+    vn_new = _diffused_vn_from_first_laplacian(
+        vn, nabla2_vn, kh, coefficients, rbf_coeff, primal_normal, lengths, edge_area
+    )
     w_new = diffused_w(
         w, coefficients, cell_area, inv_dual_edge_length, geofac_div, nrdmax, num_levels
     )

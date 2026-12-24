@@ -36,6 +36,9 @@ from icon4py.model.atmosphere.diffusion.stencils.diffusion_global_step import (
     DiffusionCoefficients,
     SteepPointInterpolation,
     _diffusion_global_step,
+    _diffusion_global_step_one_exchange,
+    _diffusion_global_step_short_exchange,
+    _diffusion_global_step_three_exchanges,
 )
 from icon4py.model.common import constants, dimension as dims
 from icon4py.model.common.grid import horizontal as h_grid, icon as icon_grid, vertical as v_grid
@@ -48,7 +51,13 @@ from icon4py.model.common.utils import data_allocation as data_alloc
 
 
 class DiffusionGlobal:
-    """One diffusion step on a grid without lateral boundaries."""
+    """One diffusion step on a grid without lateral boundaries.
+
+    The step does no halo exchange: on a distributed grid its inputs must already be valid on every halo
+    point it reads, and it computes its outputs on the owned points only. With
+    `halo_exchange_variant` other than `"none"` the step exchanges intermediates through the
+    `halo_exchange` builtin, which requires embedded execution with a runtime in the context.
+    """
 
     def __init__(
         self,
@@ -64,6 +73,7 @@ class DiffusionGlobal:
         allocator: gtx_typing.Allocator | None,
         ndyn_substeps: int,
         backend: gtx_typing.Backend | None = None,
+        halo_exchange_variant: str = "none",
     ) -> None:
         if grid.limited_area:
             raise ValueError("'DiffusionGlobal' does not support limited area grids.")
@@ -79,7 +89,18 @@ class DiffusionGlobal:
             _init_nabla2_factor_in_upper_damping_zone
         )
         self._setup_fields_for_initial_step = unstructured(_setup_fields_for_initial_step)
-        self._diffusion_global_step = unstructured(_diffusion_global_step)
+        step_operators = {
+            "none": _diffusion_global_step,
+            "one": _diffusion_global_step_one_exchange,
+            "three": _diffusion_global_step_three_exchanges,
+            "short": _diffusion_global_step_short_exchange,
+        }
+        if halo_exchange_variant not in step_operators:
+            raise ValueError(
+                f"unknown halo exchange variant '{halo_exchange_variant}', "
+                f"expected one of {sorted(step_operators)}."
+            )
+        self._diffusion_global_step = unstructured(step_operators[halo_exchange_variant])
 
         self.config = config
         self._params = params
