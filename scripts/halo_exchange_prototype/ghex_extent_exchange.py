@@ -138,10 +138,10 @@ class GHexExtentExchange:
                 f"got dims {field.domain.dims}."
             )
         array = np.array(field.asnumpy())
-        if array.shape[0] != self._local_size(dim):
+        if field.domain.ranges[0] != gtx.common.unit_range((0, self._local_size(dim))):
             raise ValueError(
                 f"the field must cover the full local range of {dim} "
-                f"({self._local_size(dim)} points), got {array.shape[0]}."
+                f"({self._local_size(dim)} points), got {field.domain.ranges[0]}."
             )
         if not np.issubdtype(array.dtype, np.floating):
             raise ValueError(f"the field must be floating point to be NaN-filled, got {array.dtype}.")
@@ -173,7 +173,7 @@ class GHexExtentExchange:
                 from ghex.context import make_context
                 from ghex.unstructured import make_communication_object
 
-                self._context = make_context(self._process_props.comm, False)
+                self._context = make_context(self._process_props.comm.Dup(), False)
                 self._comm = make_communication_object(self._context)
             from ghex.unstructured import HaloGenerator, make_pattern
 

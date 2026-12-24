@@ -68,28 +68,19 @@ DTIME = 7200.0
 SEED = 42
 ATOL = 1.0e-12
 
-#: the chains the variant's step reads from its prognostic inputs, by input dimension
-INPUT_CHAINS: dict[str, dict[gtx.Dimension, tuple[tuple[str, ...], ...]]] = {
-    "none": {
-        dims.EdgeDim: (("E2C2V", "V2E"), ("E2C2V", "V2E", "E2C2V", "V2E")),
-        dims.CellDim: (("C2E", "E2C2V", "V2E"), ("C2E", "E2C", "C2E", "E2C")),
-    },
-    "one": {
-        dims.EdgeDim: (("E2C2V", "V2E"),),
-        dims.CellDim: (("C2E", "E2C2V", "V2E"), ("C2E", "E2C", "C2E", "E2C")),
-    },
-    "two": {
-        dims.VertexDim: (("V2E",),),
-        dims.CellDim: (("C2E", "E2C", "C2E", "E2C"),),
-    },
-    "three": {
-        dims.VertexDim: (("V2E",),),
-        dims.CellDim: (("C2E", "E2C", "C2E", "E2C"),),
-    },
-    "short": {
-        dims.EdgeDim: (("E2C2V", "V2E"),),
-        dims.CellDim: (("C2E", "E2C2V", "V2E"), ("C2E", "E2C", "C2E", "E2C")),
-    },
+_CELL_CHAINS = (("C2E", "E2C", "C2E2C"), ("C2E2C",), ("C2E", "E2C", "C2E", "E2C"))
+
+#: the chains from owned points to the prognostic and static inputs of the variant's step
+INPUT_CHAINS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "none": (
+        ("E2C2V", "V2E", "E2C2V", "V2E"),
+        ("C2E", "E2C2V", "V2E"),
+        *_CELL_CHAINS,
+    ),
+    "one": (("E2C2V", "V2E"), ("C2E", "E2C2V", "V2E"), *_CELL_CHAINS),
+    "two": (("V2E",), *_CELL_CHAINS),
+    "three": (("V2E",), *_CELL_CHAINS),
+    "short": (("E2C2V", "V2E"), ("C2E", "E2C2V", "V2E"), *_CELL_CHAINS),
 }
 
 #: the extents the variant's step exchanges, as (horizontal dimension, chains)
@@ -108,9 +99,16 @@ EXTENTS: dict[str, tuple[tuple[gtx.Dimension, tuple[tuple[str, ...], ...]], ...]
     "short": ((dims.EdgeDim, (("E2C", "C2E"),)),),
 }
 
-_ROWS_DIM = {"C2E": dims.CellDim, "E2C": dims.EdgeDim, "E2C2V": dims.EdgeDim, "V2E": dims.VertexDim}
+_ROWS_DIM = {
+    "C2E": dims.CellDim,
+    "C2E2C": dims.CellDim,
+    "E2C": dims.EdgeDim,
+    "E2C2V": dims.EdgeDim,
+    "V2E": dims.VertexDim,
+}
 _ENTRIES_DIM = {
     "C2E": dims.EdgeDim,
+    "C2E2C": dims.CellDim,
     "E2C": dims.CellDim,
     "E2C2V": dims.VertexDim,
     "V2E": dims.EdgeDim,
@@ -153,7 +151,7 @@ def make_prognostics(geo: Any, rng: np.random.Generator) -> prognostics.Prognost
     return prognostics.PrognosticState(
         vn=field(dims.EdgeDim, edge_lat, edge_lon, 0.0, 15.0, 6.0),
         w=field(dims.CellDim, cell_lat, cell_lon, 0.0, 0.5, 0.05, khalf=True),
-        theta_v=field(dims.CellDim, cell_lat, cell_lon, 300.0, 5.0, 1.0),
+        theta_v=field(dims.CellDim, cell_lat, cell_lon, 300.0, 5.0, 4.0),
         exner=field(dims.CellDim, cell_lat, cell_lon, 0.9, 0.05, 0.005),
         rho=field(dims.CellDim, cell_lat, cell_lon, 1.0, 0.01, 0.01),
     )
@@ -206,7 +204,7 @@ def make_metric_state(geo: Any, rng: np.random.Generator) -> diffusion_states.Di
     # the steep interpolation reads k + offset and k + offset + 1, so the top level shifts down
     vertoffset = np.zeros((num_cells, 3, NUM_LEVELS), dtype=np.int32)
     vertoffset[:, :, NUM_LEVELS - 1] = -1
-    steep_cells = rng.random(num_cells) < 0.1
+    steep_cells = rng.random(num_cells) < 0.5
     diffcoef = np.where(steep_cells[:, np.newaxis], 1.0e-5, 0.0) * np.ones(
         (num_cells, NUM_LEVELS)
     )
@@ -282,36 +280,28 @@ def kh_bound_fractions(
     return float((kh <= 0.0).mean()), float((kh >= kh_limit).mean())
 
 
-def follow_global_chain(
-    global_tables: dict[str, np.ndarray], chain: tuple[str, ...], owned_global: np.ndarray
-) -> np.ndarray:
-    points = owned_global
-    for name in chain:
-        neighbours = np.unique(global_tables[name][points].reshape(-1))
-        points = neighbours[neighbours >= 0]
-    return points
-
-
 def check_halo(
     global_grid: icon_grid.IconGrid,
     gidx: dict[gtx.Dimension, np.ndarray],
     owner: dict[gtx.Dimension, np.ndarray],
     variant: str,
 ) -> dict[str, tuple[int, int]]:
-    """Follow every chain of the variant in the global tables, count missing local points."""
+    """Follow every chain of the variant in the global tables, count points on the way that are not local."""
     global_tables = {name: global_grid.get_connectivity(name).asnumpy() for name in _ROWS_DIM}
     checks: dict[str, tuple[int, int]] = {}
 
     def check(kind: str, chain: tuple[str, ...]) -> None:
         origin = _ROWS_DIM[chain[0]]
-        reached = follow_global_chain(global_tables, chain, gidx[origin][owner[origin]])
-        target = _ENTRIES_DIM[chain[-1]]
-        missing = int(np.count_nonzero(~np.isin(reached, gidx[target])))
-        checks[f"{kind} {' -> '.join(chain)}"] = (int(reached.size), missing)
+        points = gidx[origin][owner[origin]]
+        missing = 0
+        for name in chain:
+            neighbours = np.unique(global_tables[name][points])
+            points = neighbours[neighbours >= 0]
+            missing += int(np.count_nonzero(~np.isin(points, gidx[_ENTRIES_DIM[name]])))
+        checks[f"{kind} {' -> '.join(chain)}"] = (int(points.size), missing)
 
-    for chains in INPUT_CHAINS[variant].values():
-        for chain in chains:
-            check("input", chain)
+    for chain in INPUT_CHAINS[variant]:
+        check("input", chain)
     for _, extent in EXTENTS[variant]:
         for chain in extent:
             check("extent", chain)
@@ -503,7 +493,15 @@ def main() -> int:
     all_pass = props.comm.allreduce(int(passed)) == size
     halo_sufficient = props.comm.allreduce(sum(missing for _, missing in halo_check.values())) == 0
     expected_pass = variant != "short" and halo_sufficient
-    ok = all_pass == expected_pass
+    nan_count = props.comm.allreduce(sum(r[2] for r in results.values()))
+    calls_ok = [c.extent for c in runtime.calls] == [extent for _, extent in EXTENTS[variant]]
+    inputs_ok = props.comm.allreduce(int(all(matches for matches, _ in halo_ok.values()))) == size
+    ok = (
+        all_pass == expected_pass
+        and calls_ok
+        and inputs_ok
+        and (nan_count > 0) == (variant == "short")
+    )
     if rank == 0:
         print(
             f"RESULT variant={variant} rings={extra_rings} halo_sufficient={halo_sufficient} ranks={size}: "
