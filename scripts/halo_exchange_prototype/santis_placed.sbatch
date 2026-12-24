@@ -4,7 +4,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=32
 #SBATCH --cpus-per-task=8
-#SBATCH --gpus-per-node=1
+#SBATCH --exclusive
 #SBATCH --time=00:30:00
 #SBATCH --uenv=icon/26.7:v1
 #SBATCH --view=default
@@ -38,12 +38,13 @@ export ICON4PY_TEST_DATA_PATH=$ROOT/testdata ICON4PY_ENABLE_GRID_DOWNLOAD=0 ICON
 export OMP_NUM_THREADS=2 CC=gcc CXX=g++ GT4PY_BUILD_JOBS=2 GT4PY_BUILD_JOBS_MODE=serial GT4PY_BUILD_CACHE_LIFETIME=persistent
 OUT=$ROOT/out/$SLURM_JOB_ID; mkdir -p $OUT
 cd scripts/halo_exchange_prototype
+# srun starts its tasks with SIGCHLD blocked, and cmake then waits forever for its children
 run_rank_count() {
   n=$1
   export GT4PY_BUILD_CACHE_DIR=$OUT/cache-$n; mkdir -p $GT4PY_BUILD_CACHE_DIR
   for v in "2 0" "1 1" "0 4" "0 4 --control"; do
     log="$OUT/placed-$n-${v// /-}.log"
-    timeout 600 srun --exact -n $n -c 8 --mem=$((n * 6))G --cpu-bind=cores $PY mpi_diffusion_placed.py $v > "$log" 2>&1
+    timeout 600 srun --exact -n $n -c 8 --mem=$((n * 6))G --cpu-bind=cores env --default-signal=CHLD $PY mpi_diffusion_placed.py $v > "$log" 2>&1
     echo "ranks=$n rings,fields=$v exit=$? $(grep -a '^RESULT' "$log")"
   done
 }
