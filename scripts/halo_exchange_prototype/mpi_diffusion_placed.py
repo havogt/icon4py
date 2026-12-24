@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import sys
 import time
+import traceback
 from typing import Any
 
 
@@ -462,4 +463,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_code = main()
+    except Exception:
+        from mpi4py import MPI
+
+        traceback.print_exc()
+        sys.stderr.flush()
+        MPI.COMM_WORLD.Abort(1)  # the other ranks would wait forever
+    sys.exit(exit_code)

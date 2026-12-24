@@ -32,6 +32,7 @@ if [ ! -f $ROOT/venv.ok ]; then
 fi
 uv pip install -q --python .venv/bin/python --no-deps -e $ROOT/gt4py || exit 4
 PY=$PWD/.venv/bin/python
+export PATH=$PWD/.venv/bin:$PATH  # ninja
 $PY -c "import gt4py, ghex, pymetis; print('gt4py', gt4py.__file__, 'ghex', ghex.__version__)" || exit 5
 [ -e $ROOT/testdata/grids ] || ln -s $CI/grids $ROOT/testdata/grids
 export ICON4PY_TEST_DATA_PATH=$ROOT/testdata ICON4PY_ENABLE_GRID_DOWNLOAD=0 ICON4PY_ENABLE_TESTDATA_DOWNLOAD=0 OMP_NUM_THREADS=4
