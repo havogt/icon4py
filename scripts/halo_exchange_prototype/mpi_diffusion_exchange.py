@@ -12,6 +12,7 @@ usage: mpirun -n 2 python mpi_diffusion_exchange.py <variant> <extra_halo_rings>
 Variants:
     none    no inner exchange
     one     one exchange of the first Laplacian of vn
+    two     the vertex winds of vn and of its first Laplacian
     three   exchanges as in `Diffusion.run`
     short   like `one` with a too short extent (must FAIL with NaN)
 
@@ -59,7 +60,7 @@ from icon4py.model.common.grid import (
 from icon4py.model.common.states import prognostic_state as prognostics
 from icon4py.model.testing import datatest_utils as dt_utils, definitions as test_defs, grid_utils
 
-VARIANTS = ("none", "one", "three", "short")
+VARIANTS = ("none", "one", "two", "three", "short")
 GRID = test_defs.Grids.R02B04_GLOBAL
 HORIZONTAL = (dims.CellDim, dims.EdgeDim, dims.VertexDim)
 NUM_LEVELS = 10
@@ -77,6 +78,10 @@ INPUT_CHAINS: dict[str, dict[gtx.Dimension, tuple[tuple[str, ...], ...]]] = {
         dims.EdgeDim: (("E2C2V", "V2E"),),
         dims.CellDim: (("C2E", "E2C2V", "V2E"), ("C2E", "E2C", "C2E", "E2C")),
     },
+    "two": {
+        dims.VertexDim: (("V2E",),),
+        dims.CellDim: (("C2E", "E2C", "C2E", "E2C"),),
+    },
     "three": {
         dims.VertexDim: (("V2E",),),
         dims.CellDim: (("C2E", "E2C", "C2E", "E2C"),),
@@ -91,6 +96,10 @@ INPUT_CHAINS: dict[str, dict[gtx.Dimension, tuple[tuple[str, ...], ...]]] = {
 EXTENTS: dict[str, tuple[tuple[gtx.Dimension, tuple[tuple[str, ...], ...]], ...]] = {
     "none": (),
     "one": ((dims.EdgeDim, (("E2C2V", "V2E"),)),),
+    "two": (
+        (dims.VertexDim, (("E2C2V",), ("C2E", "E2C2V"), ("V2E", "E2C2V"))),
+        (dims.VertexDim, (("E2C2V",),)),
+    ),
     "three": (
         (dims.VertexDim, (("E2C2V",), ("C2E", "E2C2V"))),
         (dims.EdgeDim, (("V2E",),)),

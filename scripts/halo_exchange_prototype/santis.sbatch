@@ -38,7 +38,7 @@ export ICON4PY_TEST_DATA_PATH=$ROOT/testdata ICON4PY_ENABLE_GRID_DOWNLOAD=0 ICON
 OUT=$ROOT/out/$SLURM_JOB_ID; mkdir -p $OUT
 cd scripts/halo_exchange_prototype
 for n in 2 4 16; do
-  for v in "three 0" "one 0" "one 1" "none 0" "none 1" "none 2" "short 1"; do
+  for v in "three 0" "two 0" "one 0" "one 1" "none 0" "none 1" "none 2" "short 1"; do
     log="$OUT/$n-${v/ /-}.log"
     timeout 300 srun -n $n --cpu-bind=cores $PY mpi_diffusion_exchange.py $v > "$log" 2>&1
     echo "ranks=$n variant=$v exit=$? $(grep -a '^RESULT' "$log")"

@@ -507,6 +507,86 @@ def _diffusion_global_step_three_exchanges(
 
 
 @gtx.field_operator
+def _diffusion_global_step_two_exchanges(
+    vn: fa.EdgeKField[wpfloat],
+    w: fa.CellKHalfField[wpfloat],
+    theta_v: fa.CellKField[wpfloat],
+    exner: fa.CellKField[wpfloat],
+    coefficients: DiffusionCoefficients,
+    rbf_coeff: RbfVectorCoefficients,
+    primal_normal: DiamondDirection,
+    dual_normal: DiamondDirection,
+    lengths: DiamondLengths,
+    tangent_orientation: fa.EdgeField[wpfloat],
+    inv_dual_edge_length: fa.EdgeField[wpfloat],
+    edge_area: fa.EdgeField[wpfloat],
+    cell_area: fa.CellField[wpfloat],
+    geofac_div: gtx.Field[gtx.Dims[dims.CellDim, dims.C2EDim], wpfloat],
+    n2s: CellNeighbourWeights,
+    theta_ref_mc: fa.CellKField[wpfloat],
+    steep: SteepPointInterpolation,
+    dtime: wpfloat,
+    thresh_tdiff: wpfloat,
+    smallest_coefficient: wpfloat,
+    rd_o_cvd: wpfloat,
+    nrdmax: gtx.int32,
+    num_levels: gtx.int32,
+    apply_to_temperature: bool,
+    apply_zdiffusion_t: bool,
+) -> tuple[
+    fa.EdgeKField[wpfloat],
+    fa.CellKHalfField[wpfloat],
+    fa.CellKField[wpfloat],
+    fa.CellKField[wpfloat],
+]:
+    """`_diffusion_global_step` with the vertex winds of vn and of its first Laplacian exchanged.
+
+    The first exchange reaches far enough to compute the Laplacian on all edges of the owned
+    vertices. Requires embedded execution with a halo exchange runtime in the context.
+    """
+    vertex_wind = halo_exchange(
+        rbf_vector_at_vertices(vn, rbf_coeff), ((E2C2V,), (C2E, E2C2V), (V2E, E2C2V))
+    )
+    kh = _smagorinsky_coefficient_from_vertex_wind(
+        vertex_wind, coefficients, primal_normal, dual_normal, lengths, tangent_orientation, dtime
+    )
+    nabla2_vn = _nabla2_diamond_from_vertex_wind(vn, vertex_wind, primal_normal, lengths)
+    vertex_wind_of_nabla2 = halo_exchange(rbf_vector_at_vertices(nabla2_vn, rbf_coeff), ((E2C2V,),))
+    vn_new = (
+        vn
+        + 4.0 * edge_area * kh * nabla2_vn
+        - 16.0
+        * coefficients.k4_dt
+        * edge_area**2
+        * _nabla2_diamond_from_vertex_wind(nabla2_vn, vertex_wind_of_nabla2, primal_normal, lengths)
+    )
+    w_new = diffused_w(
+        w, coefficients, cell_area, inv_dual_edge_length, geofac_div, nrdmax, num_levels
+    )
+    theta_v_new, exner_new = (
+        diffused_theta_v_and_exner(
+            theta_v,
+            exner,
+            kh,
+            theta_ref_mc,
+            cell_area,
+            inv_dual_edge_length,
+            geofac_div,
+            steep,
+            n2s,
+            thresh_tdiff,
+            smallest_coefficient,
+            rd_o_cvd,
+            num_levels,
+            apply_zdiffusion_t,
+        )
+        if apply_to_temperature
+        else (theta_v, exner)
+    )
+    return vn_new, w_new, theta_v_new, exner_new
+
+
+@gtx.field_operator
 def _diffusion_global_step_short_exchange(
     vn: fa.EdgeKField[wpfloat],
     w: fa.CellKHalfField[wpfloat],

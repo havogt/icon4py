@@ -39,6 +39,7 @@ from icon4py.model.atmosphere.diffusion.stencils.diffusion_global_step import (
     _diffusion_global_step_one_exchange,
     _diffusion_global_step_short_exchange,
     _diffusion_global_step_three_exchanges,
+    _diffusion_global_step_two_exchanges,
 )
 from icon4py.model.common import constants, dimension as dims
 from icon4py.model.common.grid import horizontal as h_grid, icon as icon_grid, vertical as v_grid
@@ -92,6 +93,7 @@ class DiffusionGlobal:
         step_operators = {
             "none": _diffusion_global_step,
             "one": _diffusion_global_step_one_exchange,
+            "two": _diffusion_global_step_two_exchanges,
             "three": _diffusion_global_step_three_exchanges,
             "short": _diffusion_global_step_short_exchange,
         }
