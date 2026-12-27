@@ -908,6 +908,10 @@ class Diffusion(component.Component):
         )
         log.debug("running diffusion program (diffuse_prognostic_fields): end")
 
+        self._exchange_output(output, initial_run=input.initial_run)
+        return output
+
+    def _exchange_output(self, output: Output, *, initial_run: bool) -> None:
         log.debug("communication of prognostic.vn : start")
         self._exchange.exchange(
             dims.EdgeDim,
@@ -919,7 +923,7 @@ class Diffusion(component.Component):
         # The halo exchange can be skipped in the case of NWP or AES physics because the column-wise physics
         # computations, which happen right after diffusion, do not require the halo lines to be correct and there
         # is another halo exchange after the physics are applied.
-        if input.initial_run or self.config.iforcing not in (ForcingType.NWP, ForcingType.AES):
+        if initial_run or self.config.iforcing not in (ForcingType.NWP, ForcingType.AES):
             if self.config.apply_to_temperature:
                 log.debug("communication of prognostic cell fields: theta and exner - start")
                 self._exchange.exchange(
@@ -937,4 +941,3 @@ class Diffusion(component.Component):
                 stream=decomposition.DEFAULT_STREAM,
             )
             log.debug("communication of prognostic cell field: w - done")
-        return output
