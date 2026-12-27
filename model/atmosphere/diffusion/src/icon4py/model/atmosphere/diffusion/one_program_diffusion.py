@@ -141,7 +141,8 @@ class OneProgramDiffusion(diffusion.Diffusion):
     ) -> diffusion.Diffusion.Output:
         """Do one diffusion step, see `Diffusion.run`."""
         for name in ("vn", "w", "theta_v", "exner"):
-            if self._array_ns.shares_memory(
+            # `shares_memory` of cupy sorts the addresses of all elements
+            if self._array_ns.may_share_memory(
                 getattr(input, name).ndarray, getattr(output, name).ndarray
             ):
                 raise ValueError(f"Input and output share the buffer of '{name}'.")
