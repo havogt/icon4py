@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import gt4py.next as gtx
 import numpy as np
 
 from icon4py.model.atmosphere.diffusion import diffusion
@@ -59,29 +60,36 @@ def verify_diffusion_fields(
     diagnostic_state: states.DiffusionDiagnostics,
     prognostic_state: states.PrognosticState,
     diffusion_savepoint: sb.IconDiffusionExitSavepoint,
+    owner_masks: dict[gtx.Dimension, np.ndarray] | None = None,
 ):
-    ref_w = diffusion_savepoint.w().asnumpy()
-    val_w = prognostic_state.w.asnumpy()
-    ref_exner = diffusion_savepoint.exner().asnumpy()
-    ref_theta_v = diffusion_savepoint.theta_v().asnumpy()
-    val_theta_v = prognostic_state.theta_v.asnumpy()
-    val_exner = prognostic_state.exner.asnumpy()
-    ref_vn = diffusion_savepoint.vn().asnumpy()
-    val_vn = prognostic_state.vn.asnumpy()
+    """Compare with the savepoint, only on the owned points if `owner_masks` are given."""
+
+    def as_numpy(field: gtx.Field) -> np.ndarray:
+        array = field.asnumpy()
+        return array if owner_masks is None else array[owner_masks[field.domain.dims[0]]]
+
+    ref_w = as_numpy(diffusion_savepoint.w())
+    val_w = as_numpy(prognostic_state.w)
+    ref_exner = as_numpy(diffusion_savepoint.exner())
+    ref_theta_v = as_numpy(diffusion_savepoint.theta_v())
+    val_theta_v = as_numpy(prognostic_state.theta_v)
+    val_exner = as_numpy(prognostic_state.exner)
+    ref_vn = as_numpy(diffusion_savepoint.vn())
+    val_vn = as_numpy(prognostic_state.vn)
 
     validate_diagnostics = (
         config.shear_type
         >= diffusion.TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_WIND
     )
     if validate_diagnostics:
-        ref_div_ic = diffusion_savepoint.div_ic().asnumpy()
-        val_div_ic = diagnostic_state.div_ic.asnumpy()
-        ref_hdef_ic = diffusion_savepoint.hdef_ic().asnumpy()
-        val_hdef_ic = diagnostic_state.hdef_ic.asnumpy()
-        ref_dwdx = diffusion_savepoint.dwdx().asnumpy()
-        val_dwdx = diagnostic_state.dwdx.asnumpy()
-        ref_dwdy = diffusion_savepoint.dwdy().asnumpy()
-        val_dwdy = diagnostic_state.dwdy.asnumpy()
+        ref_div_ic = as_numpy(diffusion_savepoint.div_ic())
+        val_div_ic = as_numpy(diagnostic_state.div_ic)
+        ref_hdef_ic = as_numpy(diffusion_savepoint.hdef_ic())
+        val_hdef_ic = as_numpy(diagnostic_state.hdef_ic)
+        ref_dwdx = as_numpy(diffusion_savepoint.dwdx())
+        val_dwdx = as_numpy(diagnostic_state.dwdx)
+        ref_dwdy = as_numpy(diffusion_savepoint.dwdy())
+        val_dwdy = as_numpy(diagnostic_state.dwdy)
 
         test_utils.assert_dallclose(
             val_div_ic, ref_div_ic, atol=1e-16 if test_utils.wp_is_dp else 4e-9
