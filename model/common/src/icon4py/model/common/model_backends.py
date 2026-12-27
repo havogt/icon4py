@@ -23,7 +23,8 @@ Use 'get_allocator' to get the allocator for any 'BackendLike'.
 
 from __future__ import annotations
 
-from typing import Any, Final, TypeAlias, TypeGuard
+import functools
+from typing import TYPE_CHECKING, Any, Final, TypeAlias, TypeGuard
 
 import gt4py.next as gtx
 import gt4py.next.custom_layout_allocators as gtx_allocators
@@ -32,6 +33,10 @@ from gt4py.next import backend as gtx_backend
 from gt4py.next.program_processors.runners import dace as gtx_dace, gtfn
 from gt4py.next.program_processors.runners.dace import transformations as gtx_transformations
 from gt4py.next.program_processors.runners.dace.workflow import common as gtx_wfdcommon
+
+
+if TYPE_CHECKING:
+    from gt4py.next.iterator.transforms import place_halo_exchanges
 
 
 # DeviceType should always be imported from here, as we might replace it by an ICON4Py internal implementation
@@ -108,6 +113,8 @@ def make_custom_dace_backend(
     use_zero_origin: bool = False,
     use_max_domain_range_on_unstructured_shift: bool | None = None,
     external_workspace: gtx_wfdcommon.ExternalWorkspace | None = None,
+    halo: place_halo_exchanges.HaloDescription | None = None,
+    halo_exchange_function: int | None = None,
     **_,
 ) -> gtx_typing.Backend:
     """Customize the dace backend with the given configuration parameters.
@@ -127,6 +134,10 @@ def make_custom_dace_backend(
         external_workspace: The external workspace memory to use as storage for
             the transient arrays. If `None`, the transient arrays will be allocated
             inside the SDFG with scope lifetime.
+        halo: The local part of a distributed grid. If given, halo exchanges are placed
+            in the program.
+        halo_exchange_function: The address of the host function that executes the
+            halo exchanges.
 
     Returns:
         A dace backend with custom configuration for the target device.
@@ -146,16 +157,22 @@ def make_custom_dace_backend(
                 gtx_transformations.TransientMemoryMode.EXTERNAL
             )
 
-    on_gpu = device == GPU
-    return gtx_dace.make_dace_backend(
-        gpu=on_gpu,
-        auto_optimize=auto_optimize,
-        async_sdfg_call=async_sdfg_call,
-        external_workspace=external_workspace,
-        optimization_args=optimization_args,
-        use_metrics=use_metrics,
-        use_zero_origin=use_zero_origin,
-        use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+    return gtx_dace.make_dace_toolchain(
+        gtx_dace.DaCeConfig(
+            gpu=device == GPU,
+            auto_optimize=auto_optimize,
+            external_workspace=external_workspace,
+        ),
+        halo_exchange_function=halo_exchange_function,
+        translation=functools.partial(
+            gtx_dace.make_dace_translator,
+            auto_optimize_args=optimization_args,
+            async_sdfg_call=async_sdfg_call,
+            use_metrics=use_metrics,
+            disable_field_origin_on_program_arguments=use_zero_origin,
+            use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+            halo=halo,
+        ),
     )
 
 
