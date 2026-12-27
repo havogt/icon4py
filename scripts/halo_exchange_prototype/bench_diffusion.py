@@ -249,6 +249,9 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=50, help="steps in each timed block")
     parser.add_argument("--blocks", type=int, default=10, help="timed blocks of each variant")
     parser.add_argument("--whole-halo", action="store_true", help="exchange all halo points")
+    parser.add_argument(
+        "--no-exchange", action="store_true", help="skip all exchanges, only the timings are valid"
+    )
     args = parser.parse_args()
 
     process_props = decomposition.get_process_properties(decomposition.MultiNodeRun())
@@ -276,7 +279,9 @@ def main() -> None:
         ),
         "grid": manager.grid,
         "backend": backend,
-        "exchange": decomposition.create_exchange(process_props, info),
+        "exchange": decomposition.SingleNodeExchange()
+        if args.no_exchange
+        else decomposition.create_exchange(process_props, info),
     }
     one_program = one_program_diffusion.OneProgramDiffusion(
         **diffusion_args,
@@ -284,6 +289,8 @@ def main() -> None:
         decomposition_info=info,
         whole_halo=args.whole_halo,
     )
+    if args.no_exchange:
+        one_program.halo_exchange._update_halo = lambda *_: None  # type: ignore[method-assign]
     prognostics = make_prognostics(fields)
     runners = {
         "Diffusion": Runner(
