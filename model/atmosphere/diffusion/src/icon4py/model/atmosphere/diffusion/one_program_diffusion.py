@@ -14,7 +14,7 @@ from typing import Any
 
 from icon4py.model.atmosphere.diffusion import diffusion
 from icon4py.model.atmosphere.diffusion.stencils.diffusion_step import diffusion_step
-from icon4py.model.common import dimension as dims, model_backends
+from icon4py.model.common import component, dimension as dims, model_backends
 from icon4py.model.common.decomposition import (
     definitions as decomposition,
     mpi_decomposition,
@@ -92,11 +92,12 @@ class OneProgramDiffusion(diffusion.Diffusion):
             name: grid.get_connectivity(name).ndarray
             for name in ("C2E", "C2V", "C2E2C", "C2E2CO", "E2C", "E2V", "E2C2V", "V2C", "V2E")
         }
+        self._array_ns = data_alloc.import_array_ns(self._allocator)
         self.halo_exchange = program_halo_exchange.ProgramHaloExchange(
             process_props,
             decomposition_info,
             neighbor_tables,
-            array_ns=data_alloc.import_array_ns(self._allocator),
+            array_ns=self._array_ns,
             whole_halo=whole_halo,
             poison=poison,
         )
@@ -140,8 +141,15 @@ class OneProgramDiffusion(diffusion.Diffusion):
     ) -> diffusion.Diffusion.Output:
         """Do one diffusion step, see `Diffusion.run`."""
         for name in ("vn", "w", "theta_v", "exner"):
-            if getattr(input, name).ndarray is getattr(output, name).ndarray:
+            if self._array_ns.shares_memory(
+                getattr(input, name).ndarray, getattr(output, name).ndarray
+            ):
                 raise ValueError(f"Input and output share the buffer of '{name}'.")
+        if not self.config.apply_to_temperature or not self._exchanges_cell_fields(
+            initial_run=input.initial_run
+        ):
+            # halo points that are not exchanged keep the values of the input
+            component.copy_to_output(input, output)
         diff_multfac_vn, smag_limit, smag_offset = self._smag_values_for_run(input.initial_run)
         self.scale_k(self.enh_smag_fac, wpfloat(input.dtime), self.diff_multfac_smag)
         self.diffusion_step(

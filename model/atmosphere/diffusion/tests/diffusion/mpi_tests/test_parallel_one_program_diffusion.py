@@ -81,8 +81,9 @@ def run_one_program(
     linit: bool,
 ) -> tuple[states.PrognosticState, states.DiffusionDiagnostics]:
     diagnostic_state = utils.construct_diagnostic_state_from_savepoint(savepoint)
-    # `Diffusion` runs in place: halo points that are not exchanged keep the values of the input
     new_prognostic_state = savepoint.construct_prognostics()
+    for name in PROGNOSTICS:
+        getattr(new_prognostic_state, name).ndarray[...] = np.nan
     dtime = savepoint.dtime()
     input_, _ = utils.diffusion_views(
         savepoint.construct_prognostics(), diagnostic_state, dtime, initial_run=linit
@@ -115,10 +116,12 @@ def owner_masks(
 @pytest.mark.uses_concat_where
 @global_experiments
 @pytest.mark.parametrize("process_props", [True], indirect=True)
+@pytest.mark.parametrize("poison", [True, False])
 def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-arguments]
     step_date_init: str,
     step_date_exit: str,
     linit: bool,
+    poison: bool,
     process_props: decomp_defs.ProcessProperties,
     decomposition_info: decomp_defs.DecompositionInfo,
     diffusion_args: dict[str, Any],
@@ -130,7 +133,7 @@ def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-a
         **diffusion_args,
         process_props=process_props,
         decomposition_info=decomposition_info,
-        poison=True,
+        poison=poison,
     )
     grid = diffusion_args["grid"]
     chains = program_halo_exchange.check_halo_levels(
@@ -166,7 +169,11 @@ def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-a
     for name in PROGNOSTICS:
         actual, expected = getattr(prognostic_state, name), getattr(reference_prognostics, name)
         assert max_scaled_difference(actual, expected) < 1e-12, name
-    for name in DIAGNOSTICS:
+    has_diagnostics = (
+        diffusion_args["config"].shear_type
+        >= diffusion_.TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_WIND
+    )
+    for name in DIAGNOSTICS if has_diagnostics else ():
         actual, expected = getattr(diagnostic_state, name), getattr(reference_diagnostics, name)
         assert max_scaled_difference(actual, expected, owner_masks) < 1e-12, name
 
