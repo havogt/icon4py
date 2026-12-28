@@ -216,6 +216,24 @@ class Runner:
         return source
 
 
+class SkipExchange:
+    """Does the halo exchanges with `exchange`, except the one of the field `skipped`."""
+
+    def __init__(self, exchange: Any, skipped: gtx.Field) -> None:
+        self._exchange = exchange
+        self._skipped = skipped
+        self.num_skipped = 0
+
+    def __call__(self, *fields: Any, **kwargs: Any) -> Any:
+        return self._exchange(*fields, **kwargs)
+
+    def exchange(self, dim: gtx.Dimension, *fields: gtx.Field, **kwargs: Any) -> None:
+        if len(fields) == 1 and fields[0] is self._skipped:
+            self.num_skipped += 1
+        else:
+            self._exchange.exchange(dim, *fields, **kwargs)
+
+
 def synchronize(array_ns: ModuleType) -> None:
     if array_ns is not np:
         array_ns.cuda.runtime.deviceSynchronize()
@@ -308,18 +326,27 @@ def main() -> None:
     )
     if args.no_exchange:
         one_program.halo_exchange._update_halo = lambda *_: None  # type: ignore[method-assign]
+    without_nabla2 = diffusion.Diffusion(**diffusion_args)
+    skip_exchange = SkipExchange(without_nabla2._exchange, without_nabla2.z_nabla2_e)
+    without_nabla2._exchange = skip_exchange  # type: ignore[assignment]
     prognostics = make_prognostics(fields)
     runners = {
         "Diffusion": Runner(
             diffusion.Diffusion(**diffusion_args), prognostics, fields, in_place=True
         ),
+        "Diffusion without z_nabla2_e exchange": Runner(
+            without_nabla2, prognostics, fields, in_place=True
+        ),
         "OneProgramDiffusion": Runner(one_program, prognostics, fields, in_place=False),
     }
 
     results = {name: runner.run(1) for name, runner in runners.items()}
-    difference = max_scaled_difference(
-        comm, results["OneProgramDiffusion"], results["Diffusion"], owner_masks
-    )
+    differences = {
+        name: max_scaled_difference(comm, result, results["Diffusion"], owner_masks)
+        for name, result in results.items()
+        if name != "Diffusion"
+    }
+    assert skip_exchange.num_skipped == 1
 
     times: dict[str, list[float]] = {name: [] for name in runners}
     for _ in range(args.blocks):
@@ -346,7 +373,10 @@ def main() -> None:
         )
         for exchange in one_program.placed_exchanges[0]:
             print(f"placed: {exchange}")
-        print(f"max |difference| / max |value| on owned points after one step: {difference}")
+        for name, difference in differences.items():
+            print(
+                f"max |difference| / max |value| on owned points after one step, {name}: {difference}"
+            )
         for name, values in times.items():
             low, median, high = 1.0e3 * np.percentile(values, [25, 50, 75])
             print(
