@@ -148,8 +148,7 @@ def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-a
     assert ("C2E", "E2C2V") in chains
 
     for exchanges in diffusion.placed_exchanges:
-        assert len(exchanges) == 4
-        assert sum(len(exchange.dims) for exchange in exchanges) == 4
+        assert [len(exchange.dims) for exchange in exchanges] == [2, 2]
         assert {field_dims for e in exchanges for field_dims in e.dims} == {("Vertex", "K")}
 
     prognostic_state, diagnostic_state = run_one_program(diffusion, savepoint_diffusion_init, linit)
