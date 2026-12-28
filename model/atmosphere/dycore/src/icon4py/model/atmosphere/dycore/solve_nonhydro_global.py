@@ -11,15 +11,17 @@ The nonhydrostatic solver for grids without lateral boundaries.
 The same substep as `solve_nonhydro.SolveNonhydro.time_step`, as one field operator, and
 stateless: the step writes new states and never writes into its inputs.
 
-The step does no halo exchange: on a distributed grid its inputs must already be valid on every halo
-point it reads, and it computes its outputs on the owned points only. Incremental analysis update is
-not supported.
+On a distributed grid the inputs must already be valid on every halo point the step reads, and the
+outputs are computed on the owned points only. The step does no halo exchange unless the decomposition
+is given. Then gt4py places exchanges between the stencils, and the inputs must be valid on all local
+points. Incremental analysis update is not supported.
 """
 
 from __future__ import annotations
 
 import inspect
-from typing import NamedTuple
+import traceback
+from typing import Any, NamedTuple
 
 import gt4py.next as gtx
 import gt4py.next.typing as gtx_typing
@@ -41,6 +43,11 @@ from icon4py.model.common import (
     model_options,
     states,
     type_alias as ta,
+)
+from icon4py.model.common.decomposition import (
+    definitions as decomposition,
+    mpi_decomposition,
+    program_halo_exchange,
 )
 from icon4py.model.common.grid import horizontal as h_grid, icon as icon_grid, vertical as v_grid
 from icon4py.model.common.math import smagorinsky
@@ -75,6 +82,10 @@ OUTPUTS = (
 )
 
 
+#: The neighbor tables the step reads.
+CONNECTIVITIES = ("C2E", "C2E2CO", "E2C", "E2V", "E2C2E", "E2C2EO", "V2C", "V2E")
+
+
 class IntermediateState(NamedTuple):
     """Fields a substep reads before it writes them, carried from the previous substep."""
 
@@ -98,7 +109,17 @@ class SolveNonhydroGlobal:
         cell_geometry: grid_states.CellParams,
         allocator: gtx_typing.Allocator | None,
         backend: model_backends.BackendLike = None,
+        process_props: mpi_decomposition.MPICommProcessProperties | None = None,
+        decomposition_info: decomposition.DecompositionInfo | None = None,
+        poison: bool = False,
     ) -> None:
+        """
+        Args:
+            process_props: If given, gt4py places the halo exchanges between the stencils. The grid
+                must be distributed to several ranks and `backend` the descriptor of a dace backend.
+            decomposition_info: Required with `process_props`.
+            poison: See `ProgramHaloExchange`.
+        """
         if grid.limited_area:
             raise ValueError("'SolveNonhydroGlobal' does not support limited area grids.")
         if config.iau_init:
@@ -106,18 +127,10 @@ class SolveNonhydroGlobal:
         assert cell_geometry.mean_cell_area is not None
         self._mean_cell_area: float = cell_geometry.mean_cell_area
 
-        def unstructured(op: gtx_typing.FieldOperator) -> gtx_typing.FieldOperator:
+        def unstructured(
+            op: gtx_typing.FieldOperator, backend: model_backends.BackendLike
+        ) -> gtx_typing.FieldOperator:
             return model_options.bind_backend(op.with_grid_type(gtx.GridType.UNSTRUCTURED), backend)
-
-        params_of_step = inspect.signature(
-            _solve_nonhydro_global_step.definition_stage.definition
-        ).parameters.values()
-        self._solve_nonhydro_global_step = unstructured(
-            _solve_nonhydro_global_step
-        ).with_compilation_options(
-            static_params=[p.name for p in params_of_step if p.annotation in (bool, gtx.int32)],
-            static_domains=True,
-        )
 
         self._grid = grid
         self._config = config
@@ -137,8 +150,27 @@ class SolveNonhydroGlobal:
         self._offset_provider = grid.connectivities
         self._determine_horizontal_domains()
 
+        self._process_props = process_props
+        #: The halo exchanges of each compiled variant, by the values of its static arguments.
+        self.placed_exchanges: dict[
+            tuple[gtx_typing.Scalar, ...], list[program_halo_exchange.PlacedExchange]
+        ] = {}
+        step_backend = backend
+        if process_props is not None:
+            assert decomposition_info is not None
+            step_backend = self._add_halo_exchanges(
+                backend, process_props, decomposition_info, poison
+            )
+        params_of_step = inspect.signature(
+            _solve_nonhydro_global_step.definition_stage.definition
+        ).parameters.values()
+        self._static_params = [p.name for p in params_of_step if p.annotation in (bool, gtx.int32)]
+        self._solve_nonhydro_global_step = unstructured(
+            _solve_nonhydro_global_step, step_backend
+        ).with_compilation_options(static_params=self._static_params, static_domains=True)
+
         self._interpolated_fourth_order_divdamp_factor = self._zeros(dims.KDim)
-        unstructured(smagorinsky._en_smag_fac_for_zero_nshift)(
+        unstructured(smagorinsky._en_smag_fac_for_zero_nshift, backend)(
             vect_a=vertical_params.interface_physical_height,
             hdiff_smag_fac=config.fourth_order_divdamp_factor,
             hdiff_smag_fac2=config.fourth_order_divdamp_factor2,
@@ -167,6 +199,80 @@ class SolveNonhydroGlobal:
 
         self._cells = interior(dims.CellDim)
         self._edges = interior(dims.EdgeDim)
+
+    def _add_halo_exchanges(
+        self,
+        backend: model_backends.BackendLike,
+        process_props: mpi_decomposition.MPICommProcessProperties,
+        decomposition_info: decomposition.DecompositionInfo,
+        poison: bool,
+    ) -> model_backends.BackendDescriptor:
+        if process_props.is_single_rank():
+            raise NotImplementedError("Expected a grid that is distributed to several ranks.")
+        if isinstance(backend, model_backends.DeviceType):
+            backend = {"device": backend}
+        if (
+            not model_backends.is_backend_descriptor(backend)
+            or backend.get("backend_factory", model_backends.make_custom_dace_backend)
+            is not model_backends.make_custom_dace_backend
+        ):
+            raise NotImplementedError("Expected the descriptor of a dace backend.")
+        program_halo_exchange.check_owned_ranges(
+            process_props,
+            decomposition_info,
+            {dims.CellDim: self._cells, dims.EdgeDim: self._edges},
+        )
+        self.halo = program_halo_exchange.make_halo_description(
+            process_props,
+            decomposition_info,
+            {
+                d: self._grid.end_index(h_grid.domain(d)(h_grid.Zone.LOCAL))
+                for d in dims.horizontal_dims()
+            },
+            rank_dependent_params={},
+        )
+        self.halo_exchange = program_halo_exchange.ProgramHaloExchange(
+            process_props,
+            decomposition_info,
+            {name: self._grid.get_connectivity(name).ndarray for name in CONNECTIVITIES},
+            array_ns=data_alloc.import_array_ns(self._allocator),
+            poison=poison,
+        )
+        return {
+            **backend,
+            "halo": self.halo,
+            "halo_exchange_function": self.halo_exchange.address,
+        }
+
+    def _compile_on_all_ranks(
+        self,
+        process_props: mpi_decomposition.MPICommProcessProperties,
+        arguments: dict[str, Any],
+    ) -> None:
+        """
+        Compile the variant for `arguments` if it is new. Collective.
+
+        Raises on all ranks if one of them fails or if the static arguments or the halo exchanges
+        differ between ranks.
+        """
+        static_args = {name: arguments[name] for name in self._static_params}
+        program_halo_exchange.raise_if_different(process_props, static_args)
+        variant = tuple(static_args.values())
+        if variant in self.placed_exchanges:
+            return
+        error = None
+        exchanges: list[program_halo_exchange.PlacedExchange] = []
+        try:
+            program_halo_exchange.compile_for_arguments(
+                self._solve_nonhydro_global_step, **arguments
+            )
+            exchanges = program_halo_exchange.placed_exchanges(self._solve_nonhydro_global_step)[-1]
+        except Exception:
+            error = traceback.format_exc()
+        program_halo_exchange.raise_on_all_ranks(process_props, error)
+        if any(other != exchanges for other in process_props.comm.allgather(exchanges)):
+            raise RuntimeError("The ranks have different halo exchanges.")
+        self.placed_exchanges[variant] = exchanges
 
     def _zeros(
         self, *field_dims: gtx.Dimension, extend: dict[gtx.Dimension, int] | None = None
@@ -267,7 +373,7 @@ class SolveNonhydroGlobal:
             )
         )
 
-        self._solve_nonhydro_global_step(
+        arguments: dict[str, Any] = dict(
             current_vn=prognostic_state.vn,
             current_w=prognostic_state.w,
             current_rho=prognostic_state.rho,
@@ -390,3 +496,6 @@ class SolveNonhydroGlobal:
             domain=self._output_domains(),
             offset_provider=self._offset_provider,
         )
+        if self._process_props is not None:
+            self._compile_on_all_ranks(self._process_props, arguments)
+        self._solve_nonhydro_global_step(**arguments)
