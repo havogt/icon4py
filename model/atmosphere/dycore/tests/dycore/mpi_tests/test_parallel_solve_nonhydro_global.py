@@ -290,6 +290,7 @@ def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positiona
     expected = run_fused(solver, savepoint_nonhydro_init, substep_args, grid, backend)
     (exchanges,) = solver.placed_exchanges.values()
     update_halo = solver.halo_exchange._update_halo
+    undetected = []
     for missing in exchanges:
         monkeypatch.setattr(
             solver.halo_exchange,
@@ -302,4 +303,6 @@ def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positiona
         differences = largest_differences(
             f"without exchange {missing.id}", actual, expected, process_props, decomposition_info
         )
-        assert max(differences.values()) > TOLERANCE, missing
+        if max(differences.values()) <= TOLERANCE:
+            undetected.append(missing)
+    assert undetected == []
