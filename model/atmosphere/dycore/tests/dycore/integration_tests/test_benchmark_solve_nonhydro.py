@@ -220,7 +220,10 @@ def solve_nonhydro(
 
 
 def _input_and_output(
-    mesh: Any, at_first_substep: bool, at_last_substep: bool, backend_allocator: gtx_typing.Allocator
+    mesh: Any,
+    at_first_substep: bool,
+    at_last_substep: bool,
+    backend_allocator: gtx_typing.Allocator,
 ) -> tuple[Any, ...]:
     dtime = 10.0 if mesh.limited_area else 90.0
 
@@ -418,8 +421,6 @@ def test_solve_nonhydro_global_matches_solve_nonhydro(  # noqa: PLR0917 [too-man
         actual, expected = out[name].asnumpy(), getattr(output, name).asnumpy()
         finite = np.isfinite(expected)
         assert finite.mean() > 0.99, f"{name}: {finite.mean()} of the reference is finite"
-        differences[name] = (
-            np.abs(actual - expected)[finite].max() / np.abs(expected[finite]).max()
-        )
+        differences[name] = np.abs(actual - expected)[finite].max() / np.abs(expected[finite]).max()
     print("largest difference relative to the largest value:", differences)
     assert max(differences.values()) < 1e-10
