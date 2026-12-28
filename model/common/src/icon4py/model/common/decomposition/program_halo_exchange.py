@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import dataclasses
 import json
@@ -24,6 +25,7 @@ from gt4py import next as gtx
 from gt4py.next import typing as gtx_typing
 from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
 from gt4py.next.iterator.transforms import place_halo_exchanges
+from gt4py.next.otf import compiled_program
 from gt4py.next.program_processors.runners.dace import library_nodes
 
 from icon4py.model.common import dimension as dims
@@ -67,6 +69,36 @@ def raise_on_all_ranks(process_props: decomp_defs.ProcessProperties, error: str 
         raise RuntimeError(
             "\n".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message)
         )
+
+
+def raise_if_different(
+    process_props: decomp_defs.ProcessProperties, values: Mapping[str, gtx_typing.Scalar]
+) -> None:
+    """Raise on all ranks if any of the named `values` differs between ranks. Collective."""
+    by_rank = process_props.comm.allgather(dict(values))
+    different = {
+        name: [other[name] for other in by_rank]
+        for name, value in values.items()
+        if any(other[name] != value for other in by_rank)
+    }
+    if different:
+        raise RuntimeError(f"Expected the same values on all ranks, got {different}.")
+
+
+def check_owned_ranges(
+    process_props: decomp_defs.ProcessProperties,
+    decomposition_info: decomp_defs.DecompositionInfo,
+    ranges: Mapping[gtx.Dimension, tuple[int, int]],
+) -> None:
+    """Raise on all ranks if a range does not consist of all owned points of any rank. Collective."""
+    wrong = {}
+    for dim, (start, end) in ranges.items():
+        owner_mask = data_alloc.as_numpy(decomposition_info.owner_mask(dim))
+        in_range = np.zeros_like(owner_mask)
+        in_range[start:end] = True
+        if (in_range != owner_mask).any():
+            wrong[dim.value] = (int(start), int(end))
+    raise_on_all_ranks(process_props, f"Not exactly the owned points: {wrong}." if wrong else None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -221,7 +253,36 @@ class PlacedExchange:
     dims: tuple[tuple[str, ...], ...]
 
 
-def placed_exchanges(program: gtx_typing.Program) -> list[list[PlacedExchange]]:
+class _CompiledError(Exception):
+    """Stops the call of a program after its compilation."""
+
+
+def compile_for_arguments(
+    program: gtx_typing.Program | gtx_typing.FieldOperator, **arguments: Any
+) -> None:
+    """Compile the variant of `program` that a call with `arguments` uses, without running it."""
+
+    def stop(
+        program_pool: compiled_program.CompiledProgramsPool,
+        key: compiled_program.CompiledProgramsKey,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        offset_provider: gtx_typing.OffsetProvider,
+    ) -> contextlib.AbstractContextManager:
+        raise _CompiledError()
+
+    compiled_program.compiled_program_call_context.register(stop)
+    try:
+        program(**arguments)
+    except _CompiledError:
+        pass
+    finally:
+        compiled_program.compiled_program_call_context.remove(stop)
+
+
+def placed_exchanges(
+    program: gtx_typing.Program | gtx_typing.FieldOperator,
+) -> list[list[PlacedExchange]]:
     """Wait for the compilation of `program` and return the exchanges of each compiled variant."""
     pool = program._compiled_programs
     for key in list(pool._compilation_jobs):
