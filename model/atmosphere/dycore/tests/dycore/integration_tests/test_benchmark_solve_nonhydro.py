@@ -8,13 +8,20 @@
 
 from __future__ import annotations
 
+import json
+import os
 from typing import TYPE_CHECKING, Any
 
 import gt4py.next.typing as gtx_typing
+import numpy as np
 import pytest
 
 import icon4py.model.common.grid.states as grid_states
-from icon4py.model.atmosphere.dycore import dycore_states, solve_nonhydro as solve_nh
+from icon4py.model.atmosphere.dycore import (
+    dycore_states,
+    solve_nonhydro as solve_nh,
+    solve_nonhydro_global,
+)
 from icon4py.model.common import model_backends, state, states
 from icon4py.model.common.decomposition import definitions as decomposition
 from icon4py.model.common.grid import (
@@ -212,24 +219,9 @@ def solve_nonhydro(
     return solve_nonhydro
 
 
-@pytest.mark.parametrize(
-    "at_first_substep, at_last_substep", [(True, False), (False, True), (False, False)]
-)
-@pytest.mark.embedded_remap_error
-@pytest.mark.benchmark
-@pytest.mark.continuous_benchmarking
-@pytest.mark.benchmark_only
-def test_benchmark_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-arguments]
-    grid_manager: gm.GridManager,
-    solve_nonhydro: solve_nh.SolveNonhydro,
-    at_first_substep: bool,
-    at_last_substep: bool,
-    backend: model_backends.BackendLike,
-    backend_allocator: gtx_typing.Allocator,
-    benchmark: Any,
-) -> None:
-    mesh = grid_manager.grid
-
+def _input_and_output(
+    mesh: Any, at_first_substep: bool, at_last_substep: bool, backend_allocator: gtx_typing.Allocator
+) -> tuple[Any, ...]:
     dtime = 10.0 if mesh.limited_area else 90.0
 
     prepare_fluxes_for_advection = True
@@ -294,9 +286,140 @@ def test_benchmark_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-argumen
         rho_at_cells_on_half_levels=dycore_diagnostics.rho_at_cells_on_half_levels,
         mass_flux_at_edges_on_model_levels=dycore_diagnostics.mass_flux_at_edges_on_model_levels,
     )
+    return input, output, current, forcing, prep_adv, dycore_diagnostics
 
+
+@pytest.mark.parametrize(
+    "at_first_substep, at_last_substep", [(True, False), (False, True), (False, False)]
+)
+@pytest.mark.embedded_remap_error
+@pytest.mark.benchmark
+@pytest.mark.continuous_benchmarking
+@pytest.mark.benchmark_only
+def test_benchmark_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-arguments]
+    grid_manager: gm.GridManager,
+    solve_nonhydro: solve_nh.SolveNonhydro,
+    at_first_substep: bool,
+    at_last_substep: bool,
+    backend: model_backends.BackendLike,
+    backend_allocator: gtx_typing.Allocator,
+    benchmark: Any,
+) -> None:
+    input, output, *_ = _input_and_output(
+        grid_manager.grid, at_first_substep, at_last_substep, backend_allocator
+    )
     benchmark(
         device_utils.synchronized_function(solve_nonhydro.run, allocator=backend_allocator),
         input,
         output,
     )
+
+
+@pytest.fixture(scope="module")
+def solve_nonhydro_global_solver(
+    solve_nonhydro: solve_nh.SolveNonhydro,
+    backend: model_backends.BackendLike,
+    backend_allocator: gtx_typing.Allocator,
+) -> solve_nonhydro_global.SolveNonhydroGlobal:
+    if model_backends.is_backend_descriptor(backend):
+        args = json.loads(os.environ.get("FUSED_DYCORE_OPTIMIZATION_ARGS", "{}"))
+        backend = {**backend, "optimization_args": args}
+    return solve_nonhydro_global.SolveNonhydroGlobal(
+        grid=solve_nonhydro._grid,
+        config=solve_nonhydro._config,
+        params=solve_nonhydro._params,
+        metric_state_nonhydro=solve_nonhydro._metric_state_nonhydro,
+        interpolation_state=solve_nonhydro._interpolation_state,
+        vertical_params=solve_nonhydro._vertical_params,
+        edge_geometry=solve_nonhydro._edge_geometry,
+        cell_geometry=solve_nonhydro._cell_params,
+        allocator=backend_allocator,
+        backend=backend,
+    )
+
+
+@pytest.mark.parametrize(
+    "at_first_substep, at_last_substep", [(True, False), (False, True), (False, False)]
+)
+@pytest.mark.benchmark
+@pytest.mark.benchmark_only
+def test_benchmark_solve_nonhydro_global(  # noqa: PLR0917 [too-many-positional-arguments]
+    solve_nonhydro_global_solver: solve_nonhydro_global.SolveNonhydroGlobal,
+    grid_manager: gm.GridManager,
+    at_first_substep: bool,
+    at_last_substep: bool,
+    backend_allocator: gtx_typing.Allocator,
+    benchmark: Any,
+) -> None:
+    mesh = grid_manager.grid
+    solver = solve_nonhydro_global_solver
+
+    def random(name: str, field_dims: tuple[Any, ...]) -> Any:
+        return data_alloc.random_field(mesh, *field_dims, allocator=backend_allocator).ndarray
+
+    arguments = dict(
+        dycore_diagnostics=state.allocate(states.DycoreDiagnostics, mesh, backend_allocator),
+        forcing=state.allocate(states.DycoreForcing, mesh, backend_allocator),
+        prognostic_state=state.allocate(
+            states.PrognosticState, mesh, backend_allocator, fill=random
+        ),
+        intermediate_state=solver.initial_intermediate_state(),
+        prep_adv=state.allocate(states.PrepAdvection, mesh, backend_allocator),
+        second_order_divdamp_factor=0.02,
+        dtime=90.0,
+        ndyn_substeps_var=5,
+        at_initial_timestep=False,
+        prepare_fluxes_for_advection=True,
+        at_first_substep=at_first_substep,
+        at_last_substep=at_last_substep,
+        out=solver.allocate_output(),
+    )
+    benchmark(
+        device_utils.synchronized_function(solver.time_step, allocator=backend_allocator),
+        **arguments,
+    )
+
+
+@pytest.mark.parametrize(
+    "at_first_substep, at_last_substep", [(True, False), (False, True), (False, False)]
+)
+@pytest.mark.benchmark
+def test_solve_nonhydro_global_matches_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-arguments]
+    solve_nonhydro: solve_nh.SolveNonhydro,
+    solve_nonhydro_global_solver: solve_nonhydro_global.SolveNonhydroGlobal,
+    grid_manager: gm.GridManager,
+    at_first_substep: bool,
+    at_last_substep: bool,
+    backend_allocator: gtx_typing.Allocator,
+) -> None:
+    solver = solve_nonhydro_global_solver
+    input, output, current, forcing, prep_adv, dycore_diagnostics = _input_and_output(
+        grid_manager.grid, at_first_substep, at_last_substep, backend_allocator
+    )
+    out = solver.allocate_output()
+    solver.time_step(
+        dycore_diagnostics=dycore_diagnostics,
+        forcing=forcing,
+        prognostic_state=current,
+        intermediate_state=solver.initial_intermediate_state(),
+        prep_adv=prep_adv,
+        second_order_divdamp_factor=input.second_order_divdamp_factor,
+        dtime=input.dtime,
+        ndyn_substeps_var=input.ndyn_substeps_var,
+        at_initial_timestep=input.at_initial_timestep,
+        prepare_fluxes_for_advection=input.prepare_fluxes_for_advection,
+        at_first_substep=at_first_substep,
+        at_last_substep=at_last_substep,
+        out=out,
+    )
+    solve_nonhydro.run(input, output)
+    differences = {}
+    for name in ("vn", "w", "rho", "exner", "theta_v", "vn_traj", "mass_flx_me"):
+        actual, expected = out[name].asnumpy(), getattr(output, name).asnumpy()
+        finite = np.isfinite(expected)
+        assert finite.mean() > 0.99, f"{name}: {finite.mean()} of the reference is finite"
+        differences[name] = (
+            np.abs(actual - expected)[finite].max() / np.abs(expected[finite]).max()
+        )
+    print("largest difference relative to the largest value:", differences)
+    assert max(differences.values()) < 1e-10
