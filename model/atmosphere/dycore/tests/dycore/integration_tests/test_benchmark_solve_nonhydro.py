@@ -43,13 +43,12 @@ from .. import utils
 
 
 @pytest.fixture(scope="module")
-def solve_nonhydro(
+def solve_nonhydro_arguments(
     geometry_field_source: grid_geometry.GridGeometry,
     interpolation_field_source: interpolation_factory.InterpolationFieldsFactory,
     metrics_field_source: metrics_factory.MetricsFieldsFactory,
-    backend: model_backends.BackendLike,
     backend_allocator: gtx_typing.Allocator,
-) -> solve_nh.SolveNonhydro:
+) -> dict[str, Any]:
     mesh = geometry_field_source.grid
 
     config = solve_nh.NonHydrostaticConfig(
@@ -201,22 +200,26 @@ def solve_nonhydro(
         coeff_gradekin=metrics_field_source.get(metrics_attributes.COEFF_GRADEKIN),
     )
 
-    solve_nonhydro = solve_nh.SolveNonhydro(
-        grid=mesh,
-        config=config,
-        params=nonhydro_params,
-        metric_state_nonhydro=metric_state_nonhydro,
-        interpolation_state=interpolation_state,
-        vertical_params=vertical_grid,
-        edge_geometry=edge_geometry,
-        cell_geometry=cell_geometry,
-        owner_mask=geometry_field_source.get(geometry_meta.CELL_OWNER_MASK),
-        exchange=decomposition.SingleNodeExchange(),
-        backend=backend,
-        max_nudging_coefficient=0.375,
-    )
+    return {
+        "grid": mesh,
+        "config": config,
+        "params": nonhydro_params,
+        "metric_state_nonhydro": metric_state_nonhydro,
+        "interpolation_state": interpolation_state,
+        "vertical_params": vertical_grid,
+        "edge_geometry": edge_geometry,
+        "cell_geometry": cell_geometry,
+        "owner_mask": geometry_field_source.get(geometry_meta.CELL_OWNER_MASK),
+        "exchange": decomposition.SingleNodeExchange(),
+        "max_nudging_coefficient": 0.375,
+    }
 
-    return solve_nonhydro
+
+@pytest.fixture(scope="module")
+def solve_nonhydro(
+    solve_nonhydro_arguments: dict[str, Any], backend: model_backends.BackendLike
+) -> solve_nh.SolveNonhydro:
+    return solve_nh.SolveNonhydro(**solve_nonhydro_arguments, backend=backend)
 
 
 def _input_and_output(
@@ -380,44 +383,135 @@ def test_benchmark_solve_nonhydro_global(  # noqa: PLR0917 [too-many-positional-
     )
 
 
+_PROGNOSTIC_FIELDS = ("vn", "w", "rho", "exner", "theta_v")
+_COMPARED_FIELDS = (*_PROGNOSTIC_FIELDS, "vn_traj", "mass_flx_me")
+
+
+def _assign(prognostic_state: states.PrognosticState, values: dict[str, np.ndarray]) -> None:
+    for name, value in values.items():
+        array = getattr(prognostic_state, name).ndarray
+        array[...] = data_alloc.array_namespace(array).asarray(value)
+
+
+def _set_near_reference_state(
+    prognostic_state: states.PrognosticState,
+    metric_state: dycore_states.MetricStateNonHydro,
+    rng: np.random.Generator,
+) -> None:
+    """
+    Set small random deviations from the reference atmosphere.
+
+    The vertically implicit solver is ill-conditioned for densities and temperatures around zero.
+    """
+    references = {
+        "rho": metric_state.reference_rho_at_cells_on_model_levels,
+        "exner": metric_state.reference_exner_at_cells_on_model_levels,
+        "theta_v": metric_state.reference_theta_at_cells_on_model_levels,
+    }
+    values = {
+        name: field.asnumpy() * (1.0 + 1e-3 * rng.uniform(-1.0, 1.0, field.asnumpy().shape))
+        for name, field in references.items()
+    }
+    values["vn"] = 10.0 * rng.uniform(-1.0, 1.0, prognostic_state.vn.shape)
+    values["w"] = 0.1 * rng.uniform(-1.0, 1.0, prognostic_state.w.shape)
+    _assign(prognostic_state, values)
+
+
+def _perturb_by_rounding(
+    prognostic_state: states.PrognosticState, rng: np.random.Generator
+) -> None:
+    values = {name: getattr(prognostic_state, name).asnumpy() for name in _PROGNOSTIC_FIELDS}
+    epsilon = np.finfo(float).eps
+    _assign(
+        prognostic_state,
+        {
+            n: v * (1.0 + epsilon * rng.choice([-1, 1], size=v.size).reshape(v.shape))
+            for n, v in values.items()
+        },
+    )
+
+
+def _differences(
+    title: str, actual: dict[str, np.ndarray], expected: dict[str, np.ndarray]
+) -> dict[str, float]:
+    """Print and return the largest differences relative to the largest value of each field."""
+    result = {}
+    for name, reference in expected.items():
+        error = np.abs(actual[name] - reference)
+        largest = np.abs(reference).max()
+        position = tuple(int(i) for i in np.unravel_index(error.argmax(), error.shape))
+        result[name] = float(error.max() / largest)
+        print(
+            f"largest {title}: {name} {result[name]:.2e} at {position}: "
+            f"{actual[name][position]!r} {reference[position]!r}, "
+            f"{int((error > 1e-12 * largest).sum())} points above 1e-12"
+        )
+    return result
+
+
 @pytest.mark.parametrize(
     "at_first_substep, at_last_substep", [(True, False), (False, True), (False, False)]
 )
 @pytest.mark.benchmark
 def test_solve_nonhydro_global_matches_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-arguments]
-    solve_nonhydro: solve_nh.SolveNonhydro,
+    solve_nonhydro_arguments: dict[str, Any],
     solve_nonhydro_global_solver: solve_nonhydro_global.SolveNonhydroGlobal,
     grid_manager: gm.GridManager,
     at_first_substep: bool,
     at_last_substep: bool,
+    backend: model_backends.BackendLike,
     backend_allocator: gtx_typing.Allocator,
 ) -> None:
-    solver = solve_nonhydro_global_solver
-    input, output, current, forcing, prep_adv, dycore_diagnostics = _input_and_output(
-        grid_manager.grid, at_first_substep, at_last_substep, backend_allocator
+    """The difference must not exceed the spread of `SolveNonhydro` due to rounding."""
+
+    def fresh_state(perturb: bool = False) -> tuple[Any, ...]:
+        fields = _input_and_output(
+            grid_manager.grid, at_first_substep, at_last_substep, backend_allocator
+        )
+        rng = np.random.default_rng(0)
+        metric_state = solve_nonhydro_arguments["metric_state_nonhydro"]
+        _set_near_reference_state(fields[2], metric_state, rng)
+        if perturb:
+            _perturb_by_rounding(fields[2], rng)
+        return fields
+
+    def run_global() -> dict[str, np.ndarray]:
+        solver = solve_nonhydro_global_solver
+        input, _, current, forcing, prep_adv, dycore_diagnostics = fresh_state()
+        out = solver.allocate_output()
+        solver.time_step(
+            dycore_diagnostics=dycore_diagnostics,
+            forcing=forcing,
+            prognostic_state=current,
+            intermediate_state=solver.initial_intermediate_state(),
+            prep_adv=prep_adv,
+            second_order_divdamp_factor=input.second_order_divdamp_factor,
+            dtime=input.dtime,
+            ndyn_substeps_var=input.ndyn_substeps_var,
+            at_initial_timestep=input.at_initial_timestep,
+            prepare_fluxes_for_advection=input.prepare_fluxes_for_advection,
+            at_first_substep=at_first_substep,
+            at_last_substep=at_last_substep,
+            out=out,
+        )
+        return {name: out[name].asnumpy() for name in _COMPARED_FIELDS}
+
+    def run(solver_backend: model_backends.BackendLike, perturb: bool = False) -> dict[str, Any]:
+        input, output, *_ = fresh_state(perturb)
+        # a new solver, as it keeps fields between substeps
+        solver = solve_nh.SolveNonhydro(**solve_nonhydro_arguments, backend=solver_backend)
+        solver.run(input, output)
+        return {name: getattr(output, name).asnumpy() for name in _COMPARED_FIELDS}
+
+    expected = run(backend)
+    is_gpu = model_backends.is_backend_descriptor(backend) and (
+        backend["device"] == model_backends.GPU
     )
-    out = solver.allocate_output()
-    solver.time_step(
-        dycore_diagnostics=dycore_diagnostics,
-        forcing=forcing,
-        prognostic_state=current,
-        intermediate_state=solver.initial_intermediate_state(),
-        prep_adv=prep_adv,
-        second_order_divdamp_factor=input.second_order_divdamp_factor,
-        dtime=input.dtime,
-        ndyn_substeps_var=input.ndyn_substeps_var,
-        at_initial_timestep=input.at_initial_timestep,
-        prepare_fluxes_for_advection=input.prepare_fluxes_for_advection,
-        at_first_substep=at_first_substep,
-        at_last_substep=at_last_substep,
-        out=out,
-    )
-    solve_nonhydro.run(input, output)
-    differences = {}
-    for name in ("vn", "w", "rho", "exner", "theta_v", "vn_traj", "mass_flx_me"):
-        actual, expected = out[name].asnumpy(), getattr(output, name).asnumpy()
-        finite = np.isfinite(expected)
-        assert finite.mean() > 0.99, f"{name}: {finite.mean()} of the reference is finite"
-        differences[name] = np.abs(actual - expected)[finite].max() / np.abs(expected[finite]).max()
-    print("largest difference relative to the largest value:", differences)
-    assert max(differences.values()) < 1e-10
+    other_backend = model_backends.BACKENDS["gtfn_gpu" if is_gpu else "gtfn_cpu"]
+    by_input = _differences("spread by rounding of the input", run(backend, True), expected)
+    differences = _differences("difference", run_global(), expected)
+    by_backend = _differences("spread between backends", run(other_backend), expected)
+
+    assert all(np.isfinite(field).all() for field in expected.values())
+    spread = {name: max(by_input[name], by_backend[name]) for name in expected}
+    assert {n: d for n, d in differences.items() if d > spread[n]} == {}
