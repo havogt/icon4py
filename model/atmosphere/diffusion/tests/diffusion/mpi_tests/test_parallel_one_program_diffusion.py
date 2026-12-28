@@ -30,9 +30,14 @@ from ..fixtures import *  # noqa: F403
 PROGNOSTICS = ("vn", "w", "theta_v", "exner")
 DIAGNOSTICS = ("div_ic", "hdef_ic", "dwdx", "dwdy")
 
-global_experiments = pytest.mark.parametrize(
+experiments = pytest.mark.parametrize(
     "experiment_description, step_date_init, step_date_exit",
     [
+        (
+            test_defs.Experiments.MCH_CH_R04B09,
+            "2021-06-20T12:00:10.000",
+            "2021-06-20T12:00:10.000",
+        ),
         (test_defs.Experiments.EXCLAIM_APE, "2000-01-01T00:00:02.000", "2000-01-01T00:00:02.000"),
         (test_defs.Experiments.JW, "2008-09-01T00:05:00.000", "2008-09-01T00:05:00.000"),
     ],
@@ -114,7 +119,7 @@ def owner_masks(
 @pytest.mark.datatest
 @pytest.mark.mpi
 @pytest.mark.uses_concat_where
-@global_experiments
+@experiments
 @pytest.mark.parametrize("process_props", [True], indirect=True)
 @pytest.mark.parametrize("poison", [True, False])
 def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-arguments]
@@ -136,16 +141,17 @@ def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-a
         poison=poison,
     )
     grid = diffusion_args["grid"]
-    chains = program_halo_exchange.check_halo_levels(
-        diffusion.halo.is_available,
-        process_props,
-        decomposition_info,
-        {
-            name: grid.get_connectivity(name).ndarray
-            for name in ("C2E", "C2V", "C2E2C", "C2E2CO", "E2C", "E2C2V", "V2E")
-        },
-    )
-    assert ("C2E", "E2C2V") in chains
+    if not grid.limited_area:
+        chains = program_halo_exchange.check_halo_levels(
+            diffusion.halo.is_available,
+            process_props,
+            decomposition_info,
+            {
+                name: grid.get_connectivity(name).ndarray
+                for name in ("C2E", "C2V", "C2E2C", "C2E2CO", "E2C", "E2C2V", "V2E")
+            },
+        )
+        assert ("C2E", "E2C2V") in chains
 
     for exchanges in diffusion.placed_exchanges:
         assert [len(exchange.dims) for exchange in exchanges] == [2, 2]
@@ -188,7 +194,7 @@ def test_parallel_one_program_diffusion(  # noqa: PLR0917 [too-many-positional-a
 @pytest.mark.datatest
 @pytest.mark.mpi
 @pytest.mark.uses_concat_where
-@global_experiments
+@experiments
 @pytest.mark.parametrize("process_props", [True], indirect=True)
 def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positional-arguments]
     step_date_init: str,

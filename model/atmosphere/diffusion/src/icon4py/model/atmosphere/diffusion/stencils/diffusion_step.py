@@ -232,6 +232,7 @@ def diffusion_step(
     edge_horizontal_end: gtx.int32,
     cell_horizontal_start: gtx.int32,
     cell_horizontal_end: gtx.int32,
+    w_horizontal_start: gtx.int32,
 ) -> None:
     _diffusion_step(
         vn=vn,
@@ -293,7 +294,7 @@ def diffusion_step(
                 dims.KDim: (0, nlev),
             },
             {
-                dims.CellDim: (cell_horizontal_start, cell_horizontal_end),
+                dims.CellDim: (w_horizontal_start, cell_horizontal_end),
                 dims.KHalfDim: (0, nlev + 1),
             },
             {

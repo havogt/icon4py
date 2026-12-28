@@ -14,7 +14,7 @@ from typing import Any
 
 from icon4py.model.atmosphere.diffusion import diffusion
 from icon4py.model.atmosphere.diffusion.stencils.diffusion_step import diffusion_step
-from icon4py.model.common import component, dimension as dims, model_backends
+from icon4py.model.common import dimension as dims, model_backends
 from icon4py.model.common.decomposition import (
     definitions as decomposition,
     mpi_decomposition,
@@ -32,6 +32,7 @@ _HORIZONTAL_BOUNDS = (
     "edge_horizontal_end",
     "cell_horizontal_start",
     "cell_horizontal_end",
+    "w_horizontal_start",
     "start_2nd_nudge_line_idx_e",
 )
 
@@ -42,7 +43,7 @@ class OneProgramDiffusion(diffusion.Diffusion):
 
     The halo exchanges between the stencils are placed by gt4py. Other than in `Diffusion`, the
     prognostic output fields must not share buffers with the input, and `dwdx` and `dwdy` are
-    not computed on halo points. Only global grids on more than one rank are supported.
+    not computed on halo points. Only grids on more than one rank are supported.
     """
 
     def __init__(
@@ -62,8 +63,6 @@ class OneProgramDiffusion(diffusion.Diffusion):
             poison: See `ProgramHaloExchange`.
             kwargs: The other arguments of `Diffusion`.
         """
-        if grid.limited_area:
-            raise NotImplementedError("Limited-area grids are not supported.")
         if process_props.is_single_rank():
             raise NotImplementedError("Expected a grid that is distributed to several ranks.")
         if isinstance(backend, model_backends.DeviceType):
@@ -146,11 +145,7 @@ class OneProgramDiffusion(diffusion.Diffusion):
                 getattr(input, name).ndarray, getattr(output, name).ndarray
             ):
                 raise ValueError(f"Input and output share the buffer of '{name}'.")
-        if not self.config.apply_to_temperature or not self._exchanges_cell_fields(
-            initial_run=input.initial_run
-        ):
-            # halo points that are not exchanged keep the values of the input
-            component.copy_to_output(input, output)
+        self._copy_points_not_computed(input, output)
         diff_multfac_vn, smag_limit, smag_offset = self._smag_values_for_run(input.initial_run)
         self.scale_k(self.enh_smag_fac, wpfloat(input.dtime), self.diff_multfac_smag)
         self.diffusion_step(
@@ -175,3 +170,27 @@ class OneProgramDiffusion(diffusion.Diffusion):
         )
         self._exchange_output(output, initial_run=input.initial_run)
         return output
+
+    def _copy_points_not_computed(
+        self, input: diffusion.Diffusion.Input, output: diffusion.Diffusion.Output
+    ) -> None:
+        """Keep the input on the lateral boundary and on halo points that are not exchanged."""
+        cell_start = self._horizontal_bounds["cell_horizontal_start"]
+        cell_end = self._horizontal_bounds["cell_horizontal_end"]
+        exchanges_cell_fields = self._exchanges_cell_fields(initial_run=input.initial_run)
+        exchanges_temperature = exchanges_cell_fields and self.config.apply_to_temperature
+        for name, start, end in (
+            ("vn", self._horizontal_bounds["edge_horizontal_start"], None),
+            (
+                "w",
+                self._horizontal_bounds["w_horizontal_start"],
+                None if exchanges_cell_fields else cell_end,
+            ),
+            ("theta_v", cell_start, None if exchanges_temperature else cell_end),
+            ("exner", cell_start, None if exchanges_temperature else cell_end),
+        ):
+            source, target = getattr(input, name).ndarray, getattr(output, name).ndarray
+            if start > 0:
+                target[:start] = source[:start]
+            if end is not None:
+                target[end:] = source[end:]

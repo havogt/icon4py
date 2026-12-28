@@ -9,7 +9,7 @@
 
 usage: mpirun -n <ranks> python bench_diffusion.py <grid file> <number of levels> [options]
 
-The grid is the global grid of the file, decomposed with METIS. All fields are synthetic, computed
+The grid of the file is decomposed with METIS. All fields are synthetic, computed
 from global indices, so they are valid on the halo points without an exchange.
 """
 
@@ -74,7 +74,10 @@ class SyntheticFields:
 
 
 def make_diffusion_args(
-    fields: SyntheticFields, num_global_cells: int, num_levels: int
+    fields: SyntheticFields,
+    num_global_cells: int,
+    num_levels: int,
+    config: diffusion.DiffusionConfig,
 ) -> dict[str, Any]:
     cell_area = 4.0 * np.pi * constants.EARTH_RADIUS**2 / num_global_cells
     edge_length = np.sqrt(4.0 / np.sqrt(3.0) * cell_area)
@@ -89,9 +92,6 @@ def make_diffusion_args(
     def edge_field(mean: float) -> gtx.Field:
         return fields(dims.EdgeDim, mean=mean, amplitude=0.05 * mean)
 
-    def zeros(*field_dims: gtx.Dimension) -> gtx.Field:
-        return fields(*field_dims, mean=0.0, amplitude=0.0)
-
     is_steep = fields.noise(dims.CellDim) > 0.9
     zd_vertoffset = np.zeros(
         fields.noise(dims.CellDim, dims.C2E2CDim, dims.KDim).shape, dtype=np.int32
@@ -101,7 +101,6 @@ def make_diffusion_args(
     laplacian_weights = np.array([-3.0, 1.0, 1.0, 1.0]) * 4.0 / edge_length**2
     vertical_config = v_grid.VerticalGridConfig(num_levels=num_levels)
     vct_a, vct_b = v_grid.get_vct_a_and_vct_b(vertical_config, fields._allocator)
-    config = diffusion.DiffusionConfig()
     return {
         "config": config,
         "params": diffusion.DiffusionParams(config),
@@ -133,7 +132,7 @@ def make_diffusion_args(
             geofac_grg_y=fields(
                 dims.CellDim, dims.C2E2CODim, mean=0.0, amplitude=1.0 / edge_length
             ),
-            nudgecoeff_e=zeros(dims.EdgeDim),
+            nudgecoeff_e=fields(dims.EdgeDim, mean=0.01, amplitude=0.01),
         ),
         "edge_params": grid_states.EdgeParams(
             tangent_orientation=fields.as_field(
@@ -157,7 +156,7 @@ def make_diffusion_args(
             area=fields(dims.CellDim, mean=cell_area, amplitude=0.05 * cell_area),
         ),
         "ndyn_substeps": 5,
-        "max_nudging_coefficient": 0.02,
+        "max_nudging_coefficient": 0.375,
     }
 
 
@@ -252,6 +251,9 @@ def main() -> None:
     parser.add_argument(
         "--no-exchange", action="store_true", help="skip all exchanges, only the timings are valid"
     )
+    parser.add_argument(
+        "--nwp", action="store_true", help="use the settings of the ICON-CH1 experiment"
+    )
     args = parser.parse_args()
 
     process_props = decomposition.get_process_properties(decomposition.MultiNodeRun())
@@ -273,9 +275,24 @@ def main() -> None:
     owner_masks = {d: data_alloc.as_numpy(info.owner_mask(d)) for d in dims.horizontal_dims()}
 
     fields = SyntheticFields(info, args.num_levels, allocator)
+    subdivision = manager.grid.grid_params.subdivision
+    assert subdivision is not None
+    num_owned_cells = comm.allgather(int(owner_masks[dims.CellDim].sum()))
+    config = (
+        diffusion.DiffusionConfig(
+            iforcing=diffusion.ForcingType.NWP,
+            hdiff_efdt_ratio=24.0,
+            smagorinski_scaling_factor=0.025,
+            shear_type=diffusion.TurbulenceShearForcingType.VERTICAL_HORIZONTAL_OF_HORIZONTAL_VERTICAL_WIND,
+            a_hshr=2.0,
+            velocity_boundary_diffusion_denominator=150.0,
+        )
+        if args.nwp
+        else diffusion.DiffusionConfig()
+    )
     diffusion_args = {
         **make_diffusion_args(
-            fields, comm.allreduce(int(owner_masks[dims.CellDim].sum())), args.num_levels
+            fields, 20 * subdivision.root**2 * 4**subdivision.level, args.num_levels, config
         ),
         "grid": manager.grid,
         "backend": backend,
@@ -322,6 +339,10 @@ def main() -> None:
         print(
             f"ranks: {process_props.comm_size}, levels: {args.num_levels}, "
             f"local cells on rank 0: {manager.grid.num_cells}, backend: {args.backend}"
+        )
+        print(
+            f"limited area: {manager.grid.limited_area}, nwp: {args.nwp}, "
+            f"owned cells: {num_owned_cells}"
         )
         for exchange in one_program.placed_exchanges[0]:
             print(f"placed: {exchange}")
