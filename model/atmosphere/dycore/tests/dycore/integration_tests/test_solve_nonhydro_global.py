@@ -66,7 +66,7 @@ def test_run_solve_nonhydro_global_single_step(  # noqa: PLR0917 [too-many-posit
         edge_geometry=grid_savepoint.construct_edge_geometry(),
         cell_geometry=grid_savepoint.construct_cell_geometry(),
         allocator=allocator,
-        backend=backend,
+        backend=utils.fused_dycore_backend(backend),
     )
 
     prognostic_state = utils.construct_prognostic_states_from_savepoint(sp).current

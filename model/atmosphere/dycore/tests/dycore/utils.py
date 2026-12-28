@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import typing
 from typing import Any
 
@@ -16,6 +18,7 @@ import gt4py.next as gtx
 from icon4py.model.atmosphere.dycore import dycore_states, solve_nonhydro
 from icon4py.model.common import (
     field,
+    model_backends,
     quantities as qty,
     states,
     type_alias as ta,
@@ -27,6 +30,14 @@ from icon4py.model.testing import serialbox as sb
 
 if typing.TYPE_CHECKING:
     import gt4py.next.typing as gtx_typing
+
+
+def fused_dycore_backend(backend: model_backends.BackendLike) -> model_backends.BackendLike:
+    """Add the dace options of `FUSED_DYCORE_OPTIMIZATION_ARGS` (JSON) to a backend descriptor."""
+    if model_backends.is_backend_descriptor(backend):
+        args = json.loads(os.environ.get("FUSED_DYCORE_OPTIMIZATION_ARGS", "{}"))
+        return {**backend, "optimization_args": args}
+    return backend
 
 
 def construct_interpolation_state(

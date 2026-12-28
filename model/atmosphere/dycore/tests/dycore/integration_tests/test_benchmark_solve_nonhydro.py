@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 from typing import TYPE_CHECKING, Any
 
 import gt4py.next.typing as gtx_typing
@@ -40,6 +38,8 @@ from icon4py.model.testing.fixtures.benchmark import (
     metrics_field_source,
 )
 from icon4py.model.testing.fixtures.stencil_tests import grid_manager
+
+from .. import utils
 
 
 @pytest.fixture(scope="module")
@@ -324,9 +324,6 @@ def solve_nonhydro_global_solver(
     backend: model_backends.BackendLike,
     backend_allocator: gtx_typing.Allocator,
 ) -> solve_nonhydro_global.SolveNonhydroGlobal:
-    if model_backends.is_backend_descriptor(backend):
-        args = json.loads(os.environ.get("FUSED_DYCORE_OPTIMIZATION_ARGS", "{}"))
-        backend = {**backend, "optimization_args": args}
     return solve_nonhydro_global.SolveNonhydroGlobal(
         grid=solve_nonhydro._grid,
         config=solve_nonhydro._config,
@@ -337,7 +334,7 @@ def solve_nonhydro_global_solver(
         edge_geometry=solve_nonhydro._edge_geometry,
         cell_geometry=solve_nonhydro._cell_params,
         allocator=backend_allocator,
-        backend=backend,
+        backend=utils.fused_dycore_backend(backend),
     )
 
 
