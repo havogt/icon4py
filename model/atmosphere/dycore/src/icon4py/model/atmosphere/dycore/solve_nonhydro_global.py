@@ -15,7 +15,8 @@ On a distributed grid the inputs must already be valid on every halo point the s
 outputs are computed on the owned points only. The step does no halo exchange unless the decomposition
 is given. Then gt4py places exchanges between the stencils. The fields a substep takes from the
 previous one must be valid, and are delivered, up to the halo levels in `OUTPUT_HALO_LEVELS`, all other
-inputs must be valid on all local points. Incremental analysis update is not supported.
+inputs must be valid on all local points. This includes the tendency of exner due to slow physics, which
+ICON computes on owned points only. Incremental analysis update is not supported.
 """
 
 from __future__ import annotations

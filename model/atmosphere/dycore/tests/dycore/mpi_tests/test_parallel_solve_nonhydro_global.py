@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import dataclasses
+from collections.abc import Mapping
 from typing import Any
 
 import gt4py.next as gtx
@@ -129,21 +130,50 @@ def fused_solver_args(
     }
 
 
-def run_fused(
+def update_halo(exchange: decomp_defs.ExchangeRuntime, *model_states: Any) -> None:
+    """
+    Update the halo of all fields of the states.
+
+    `SolveNonhydroGlobal` reads halo points on which the fields in the savepoints are not valid, for
+    example of the advective tendencies and of the tendency of exner due to slow physics.
+    """
+    for state in model_states:
+        for f in dataclasses.fields(state):
+            value = getattr(state, f.name)
+            if isinstance(value, common_utils.PredictorCorrectorPair):
+                fields = [value.predictor, value.corrector]
+            else:
+                fields = [value]
+            for field in fields:
+                if field.domain.dims and field.domain.dims[0] in (dims.CellDim, dims.EdgeDim):
+                    exchange.exchange(field.domain.dims[0], field)
+
+
+def run_fused(  # noqa: PLR0917 [too-many-positional-arguments]
     solver: solve_nonhydro_global.SolveNonhydroGlobal,
     savepoint: serialbox.IconNonHydroInitSavepoint,
     substep_args: dict[str, Any],
     grid: icon.IconGrid,
     backend: model_backends.BackendLike,
+    process_props: decomp_defs.ProcessProperties,
+    decomposition_info: decomp_defs.DecompositionInfo,
+    stale_forcing: bool = False,
 ) -> dict[str, gtx.Field]:
     allocator = model_backends.get_allocator(backend)
     out = solver.allocate_output()
     for field in out.values():
         field.ndarray[...] = np.nan  # type: ignore[index]  # NDArrayObject declares no __setitem__
+    diagnostics = utils.construct_dycore_diagnostic_state_from_savepoint(savepoint)
+    forcing = utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator)
+    prognostics = utils.construct_prognostic_states_from_savepoint(savepoint).current
+    exchange = decomp_defs.create_exchange(process_props, decomposition_info)
+    update_halo(exchange, diagnostics, prognostics)
+    if not stale_forcing:
+        update_halo(exchange, forcing)
     solver.time_step(
-        dycore_diagnostics=utils.construct_dycore_diagnostic_state_from_savepoint(savepoint),
-        forcing=utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator),
-        prognostic_state=utils.construct_prognostic_states_from_savepoint(savepoint).current,
+        dycore_diagnostics=diagnostics,
+        forcing=forcing,
+        prognostic_state=prognostics,
         intermediate_state=solver.initial_intermediate_state(),
         prep_adv=utils.construct_prep_advection_state_from_savepoint(savepoint, grid, allocator),
         **substep_args,
@@ -209,32 +239,35 @@ def run_solve_nonhydro(  # noqa: PLR0917 [too-many-positional-arguments]
     return {name: getattr(output, name) for name in COMPARED_FIELDS}
 
 
-def largest_differences(
+def largest_differences(  # noqa: PLR0917 [too-many-positional-arguments]
     title: str,
     actual: dict[str, gtx.Field],
     expected: dict[str, gtx.Field],
     process_props: decomp_defs.ProcessProperties,
     decomposition_info: decomp_defs.DecompositionInfo,
+    halo_levels: Mapping[str, int] | None = None,
 ) -> dict[str, float]:
     """
     Print the largest differences on the owned points of each rank and return those of all ranks.
 
-    They are relative to the largest value of the field on all ranks, and infinite for NaN.
+    Fields in `halo_levels` are also compared on their halo points up to that level. The differences
+    are relative to the largest value of the field on all ranks, and infinite for NaN.
     """
     result = {}
     for name, reference in expected.items():
         dim = reference.domain.dims[0]
-        owned = np.flatnonzero(data_alloc.as_numpy(decomposition_info.owner_mask(dim)))
-        actual_owned, expected_owned = actual[name].asnumpy()[owned], reference.asnumpy()[owned]
-        largest = max(process_props.comm.allgather(float(np.abs(expected_owned).max())))
-        error = np.nan_to_num(np.abs(actual_owned - expected_owned), nan=np.inf)
+        level_of_points = data_alloc.as_numpy(decomposition_info.halo_levels(dim))
+        points = np.flatnonzero(level_of_points <= (halo_levels or {}).get(name, 0))
+        actual_values, expected_values = actual[name].asnumpy()[points], reference.asnumpy()[points]
+        largest = max(process_props.comm.allgather(float(np.abs(expected_values).max())))
+        error = np.nan_to_num(np.abs(actual_values - expected_values), nan=np.inf)
         error /= largest if largest > 0.0 else 1.0
         point, level = np.unravel_index(error.argmax(), error.shape)
-        global_index = data_alloc.as_numpy(decomposition_info.global_index(dim))[owned[point]]
+        global_index = data_alloc.as_numpy(decomposition_info.global_index(dim))[points[point]]
         print(
             f"rank {process_props.rank}, {title}: {name} {error[point, level]:.2e} at "
-            f"{dim.value} {owned[point]} (global {global_index}), level {level}: "
-            f"{actual_owned[point, level]!r} {expected_owned[point, level]!r}, "
+            f"{dim.value} {points[point]} (global {global_index}), level {level}: "
+            f"{actual_values[point, level]!r} {expected_values[point, level]!r}, "
             f"{int((error > TOLERANCE).sum())} values above {TOLERANCE}",
             flush=True,
         )
@@ -268,7 +301,15 @@ def test_parallel_solve_nonhydro_global(  # noqa: PLR0917 [too-many-positional-a
             for name in ("C2V", *solve_nonhydro_global.CONNECTIVITIES)
         },
     )
-    actual = run_fused(solver, savepoint_nonhydro_init, substep_args, grid, backend)
+    actual = run_fused(
+        solver,
+        savepoint_nonhydro_init,
+        substep_args,
+        grid,
+        backend,
+        process_props,
+        decomposition_info,
+    )
     (exchanges,) = solver.placed_exchanges.values()
     if process_props.rank == 0:
         print(*exchanges, sep="\n", flush=True)
@@ -310,7 +351,15 @@ def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positiona
 ) -> None:
     grid = fused_solver_args["grid"]
     solver = solve_nonhydro_global.SolveNonhydroGlobal(**fused_solver_args, poison=True)
-    expected = run_fused(solver, savepoint_nonhydro_init, substep_args, grid, backend)
+    expected = run_fused(
+        solver,
+        savepoint_nonhydro_init,
+        substep_args,
+        grid,
+        backend,
+        process_props,
+        decomposition_info,
+    )
     (exchanges,) = solver.placed_exchanges.values()
     update_halo = solver.halo_exchange._update_halo
     undetected = []
@@ -322,13 +371,56 @@ def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positiona
                 None if id_ == missing_id else update_halo(id_, patterns)
             ),
         )
-        actual = run_fused(solver, savepoint_nonhydro_init, substep_args, grid, backend)
+        actual = run_fused(
+            solver,
+            savepoint_nonhydro_init,
+            substep_args,
+            grid,
+            backend,
+            process_props,
+            decomposition_info,
+        )
         differences = largest_differences(
-            f"without exchange {missing.id}", actual, expected, process_props, decomposition_info
+            f"without exchange {missing.id}",
+            actual,
+            expected,
+            process_props,
+            decomposition_info,
+            solve_nonhydro_global.OUTPUT_HALO_LEVELS,
         )
         if max(differences.values()) <= TOLERANCE:
             undetected.append(missing)
     assert undetected == []
+
+
+@each_kind_of_substep
+def test_stale_halo_of_input_is_detected(  # noqa: PLR0917 [too-many-positional-arguments]
+    process_props: decomp_defs.ProcessProperties,
+    decomposition_info: decomp_defs.DecompositionInfo,
+    fused_solver_args: dict[str, Any],
+    substep_args: dict[str, Any],
+    savepoint_nonhydro_init: serialbox.IconNonHydroInitSavepoint,
+    backend: model_backends.BackendLike,
+) -> None:
+    """The tendency of exner due to slow physics is not valid in the halo in the savepoints."""
+    solver = solve_nonhydro_global.SolveNonhydroGlobal(**fused_solver_args)
+    expected, actual = (
+        run_fused(
+            solver,
+            savepoint_nonhydro_init,
+            substep_args,
+            fused_solver_args["grid"],
+            backend,
+            process_props,
+            decomposition_info,
+            stale_forcing,
+        )
+        for stale_forcing in (False, True)
+    )
+    differences = largest_differences(
+        "stale forcing", actual, expected, process_props, decomposition_info
+    )
+    assert max(differences.values()) > TOLERANCE
 
 
 def substep_flags(substep: int) -> dict[str, Any]:
@@ -395,6 +487,9 @@ def test_parallel_substeps_in_a_row(  # noqa: PLR0917 [too-many-positional-argum
         solver = solve_nonhydro_global.SolveNonhydroGlobal(**fused_solver_args, poison=True)
         diagnostics = utils.construct_dycore_diagnostic_state_from_savepoint(savepoint)
         prognostics = utils.construct_prognostic_states_from_savepoint(savepoint).current
+        forcing = utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator)
+        exchange = decomp_defs.create_exchange(process_props, decomposition_info)
+        update_halo(exchange, diagnostics, forcing, prognostics)
         prep_adv = utils.construct_prep_advection_state_from_savepoint(savepoint, grid, allocator)
         intermediate_state = solver.initial_intermediate_state()
         outputs = []
@@ -408,7 +503,7 @@ def test_parallel_substeps_in_a_row(  # noqa: PLR0917 [too-many-positional-argum
                 field.ndarray[...] = np.nan
             solver.time_step(
                 dycore_diagnostics=diagnostics,
-                forcing=utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator),
+                forcing=forcing,
                 prognostic_state=prognostics,
                 intermediate_state=intermediate_state,
                 prep_adv=prep_adv,
