@@ -157,13 +157,17 @@ def make_custom_dace_backend(
                 gtx_transformations.TransientMemoryMode.EXTERNAL
             )
 
+    # left out if not given, as released versions of gt4py do not have these arguments
+    halo_args = {} if halo is None else {"halo": halo}
+    toolchain_args = (
+        {} if halo_exchange_function is None else {"halo_exchange_function": halo_exchange_function}
+    )
     return gtx_dace.make_dace_toolchain(
         gtx_dace.DaCeConfig(
             gpu=device == GPU,
             auto_optimize=auto_optimize,
             external_workspace=external_workspace,
         ),
-        halo_exchange_function=halo_exchange_function,
         translation=functools.partial(
             gtx_dace.make_dace_translator,
             auto_optimize_args=optimization_args,
@@ -171,8 +175,9 @@ def make_custom_dace_backend(
             use_metrics=use_metrics,
             disable_field_origin_on_program_arguments=use_zero_origin,
             use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
-            halo=halo,
+            **halo_args,
         ),
+        **toolchain_args,
     )
 
 
