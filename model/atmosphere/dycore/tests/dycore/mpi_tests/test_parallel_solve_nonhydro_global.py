@@ -24,7 +24,14 @@ from ..fixtures import *  # noqa: F403
 
 
 PROGNOSTICS = ("vn", "w", "rho", "exner", "theta_v")
-COMPARED_FIELDS = (*PROGNOSTICS, "vn_traj", "mass_flx_me")
+NOT_IN_REFERENCE_OUTPUT = (
+    "tangential_wind_on_half_levels",
+    "contravariant_correction_at_edges_on_model_levels",
+    "vertical_cfl",
+)
+COMPARED_FIELDS = tuple(
+    name for name in solve_nonhydro_global.OUTPUTS if name not in NOT_IN_REFERENCE_OUTPUT
+)
 TOLERANCE = 1e-12
 
 pytestmark = [

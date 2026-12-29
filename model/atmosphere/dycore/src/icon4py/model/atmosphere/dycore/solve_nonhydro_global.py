@@ -140,7 +140,7 @@ class SolveNonhydroGlobal:
         self._vertical_params = vertical_params
         self._edge_geometry = edge_geometry
         self._cell_geometry = cell_geometry
-        # The step computes the halo cells it reads instead of receiving them from an exchange, so
+        # The step may compute halo cells it reads instead of receiving them from an exchange, so
         # the extra diffusion of w near the CFL limit, which ICON applies on owned cells only, has to
         # apply on every cell.
         self._owner_mask = data_alloc.constant_field(
