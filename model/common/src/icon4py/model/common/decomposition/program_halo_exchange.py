@@ -51,6 +51,12 @@ _NEIGHBOR_LEVELS: Final[dict[str, dict[int, int]]] = {
     "V2E": {0: 2, 1: 2},
 }
 
+#: A chain that ends at points of each halo level, and at no points of a higher one.
+_CHAIN_TO_LEVEL: Final[dict[str, dict[int, Chain]]] = {
+    "Cell": {1: ("C2E", "E2C"), 2: ("C2E", "E2V", "V2C")},
+    "Edge": {1: ("C2E",), 2: ("C2E", "E2V", "V2E"), 3: ("C2E", "E2V", "V2C", "C2E")},
+}
+
 _HORIZONTAL_DIMS: Final = {dim.value: dim for dim in dims.horizontal_dims()}
 
 
@@ -106,23 +112,25 @@ class HaloLevels:
     """
     Tells which chains of connectivities, starting at the owned points, stay in the local halo.
 
-    Inputs are assumed to be valid on all local points.
-
     Attributes:
         stored_levels: The highest halo level that is stored, by name of the dimension.
         neighbor_levels: The highest level reached from a level, for each connectivity.
+        valid_levels: The highest halo level on which an input is valid, by its name. Other inputs
+            are valid on all local points.
     """
 
     stored_levels: Mapping[str, int]
     neighbor_levels: Mapping[str, Mapping[int, int]] = dataclasses.field(
         default_factory=lambda: _NEIGHBOR_LEVELS
     )
+    valid_levels: Mapping[str, int] = dataclasses.field(default_factory=dict)
 
     @classmethod
     def from_decomposition(
         cls,
         process_props: decomp_defs.ProcessProperties,
         decomposition_info: decomp_defs.DecompositionInfo,
+        valid_levels: Mapping[str, int],
     ) -> HaloLevels:
         """Take the highest level found on any rank as stored on all of them. Collective."""
         max_levels = process_props.comm.allgather(
@@ -131,7 +139,10 @@ class HaloLevels:
                 for name, d in _HORIZONTAL_DIMS.items()
             }
         )
-        return cls({name: max(levels[name] for levels in max_levels) for name in _HORIZONTAL_DIMS})
+        return cls(
+            {name: max(levels[name] for levels in max_levels) for name in _HORIZONTAL_DIMS},
+            valid_levels=valid_levels,
+        )
 
     def __call__(self, name: str | None, chain: Chain) -> bool:
         level = 0
@@ -140,7 +151,7 @@ class HaloLevels:
             if next_level is None or next_level > self.stored_levels[_codomain(connectivity).value]:
                 return False
             level = next_level
-        return True
+        return name is None or level <= self.valid_levels.get(name, level)
 
 
 def check_halo_levels(
@@ -210,11 +221,30 @@ def check_halo_levels(
     return chains
 
 
+def local_range(
+    process_props: decomp_defs.ProcessProperties,
+    decomposition_info: decomp_defs.DecompositionInfo,
+    dim: gtx.Dimension,
+    halo_level: int,
+) -> tuple[int, int]:
+    """Return the range of the owned points and the halo points up to a level. Collective."""
+    in_range = data_alloc.as_numpy(decomposition_info.halo_levels(dim)) <= halo_level
+    end = int(in_range.sum())
+    raise_on_all_ranks(
+        process_props,
+        None if in_range[:end].all() else f"'{dim.value}' is not sorted by halo level.",
+    )
+    return 0, end
+
+
 def make_halo_description(
     process_props: decomp_defs.ProcessProperties,
     decomposition_info: decomp_defs.DecompositionInfo,
     end_local: Mapping[gtx.Dimension, int],
     rank_dependent_params: Mapping[str, gtx_typing.Scalar],
+    *,
+    valid_levels: Mapping[str, int] | None = None,
+    output_levels: Sequence[tuple[gtx.Dimension, int]] = (),
 ) -> place_halo_exchanges.HaloDescription:
     """
     Describe the local grid for the placement of halo exchanges. Collective.
@@ -224,6 +254,10 @@ def make_halo_description(
             owned points. It may contain halo points, which is the case near a nest. Programs then
             compute values there, too, but these are not valid without an exchange.
         rank_dependent_params: See `HaloDescription`.
+        valid_levels: See `HaloLevels`.
+        output_levels: The horizontal dimension of every output, with tuples flattened, and the
+            highest halo level on which it has to be valid. By default outputs are only valid on
+            owned points.
     """
     owner_masks = {
         d: data_alloc.as_numpy(decomposition_info.owner_mask(d)) for d in _HORIZONTAL_DIMS.values()
@@ -237,10 +271,15 @@ def make_halo_description(
         return domain_utils.SymbolicRange(im.literal_from_value(0), im.literal_from_value(size))
 
     return place_halo_exchanges.HaloDescription(
-        is_available=HaloLevels.from_decomposition(process_props, decomposition_info),
+        is_available=HaloLevels.from_decomposition(
+            process_props, decomposition_info, valid_levels or {}
+        ),
         owned_domains={d: first_points(int(end_local[d])) for d in owner_masks},
         local_domains={d: first_points(mask.size) for d, mask in owner_masks.items()},
         rank_dependent_params=rank_dependent_params,
+        output_extents=tuple(
+            (_CHAIN_TO_LEVEL[dim.value][level],) if level else () for dim, level in output_levels
+        ),
     )
 
 

@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
 from typing import Any
 
 import gt4py.next as gtx
@@ -13,7 +14,7 @@ import numpy as np
 import pytest
 
 from icon4py.model.atmosphere.dycore import solve_nonhydro as solve_nh, solve_nonhydro_global
-from icon4py.model.common import dimension as dims, model_backends, states
+from icon4py.model.common import dimension as dims, model_backends, states, utils as common_utils
 from icon4py.model.common.decomposition import definitions as decomp_defs, program_halo_exchange
 from icon4py.model.common.grid import icon
 from icon4py.model.common.utils import data_allocation as data_alloc
@@ -43,16 +44,19 @@ pytestmark = [
         [(test_defs.Experiments.EXCLAIM_APE, "2000-01-01T00:00:02.000")],
     ),
     pytest.mark.parametrize("process_props", [True], indirect=True),
-    pytest.mark.parametrize(
-        "substep_init, at_initial_timestep, at_last_substep",
-        [
-            pytest.param(1, True, False, id="first_substep_of_initial_timestep"),
-            pytest.param(1, False, False, id="first_substep"),
-            pytest.param(2, False, False, id="middle_substep"),
-            pytest.param(2, False, True, id="last_substep"),
-        ],
-    ),
 ]
+
+each_kind_of_substep = pytest.mark.parametrize(
+    "substep_init, at_initial_timestep, at_last_substep",
+    [
+        pytest.param(1, True, False, id="first_substep_of_initial_timestep"),
+        pytest.param(1, False, False, id="first_substep"),
+        pytest.param(2, False, False, id="middle_substep"),
+        pytest.param(2, False, True, id="last_substep"),
+    ],
+)
+
+NUM_SUBSTEPS = 4
 
 
 @pytest.fixture
@@ -238,6 +242,7 @@ def largest_differences(
     return result
 
 
+@each_kind_of_substep
 @pytest.mark.parametrize("poison", [True, False])
 def test_parallel_solve_nonhydro_global(  # noqa: PLR0917 [too-many-positional-arguments]
     poison: bool,
@@ -293,6 +298,7 @@ def test_parallel_solve_nonhydro_global(  # noqa: PLR0917 [too-many-positional-a
     assert {n: d for n, d in differences.items() if d > max(TOLERANCE, spread[n])} == {}
 
 
+@each_kind_of_substep
 def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positional-arguments]
     process_props: decomp_defs.ProcessProperties,
     decomposition_info: decomp_defs.DecompositionInfo,
@@ -323,3 +329,163 @@ def test_missing_halo_exchange_is_detected(  # noqa: PLR0917 [too-many-positiona
         if max(differences.values()) <= TOLERANCE:
             undetected.append(missing)
     assert undetected == []
+
+
+def substep_flags(substep: int) -> dict[str, Any]:
+    """The flags of consecutive substeps, starting with those of the initial time step."""
+    return {
+        "at_initial_timestep": substep < NUM_SUBSTEPS,
+        "at_first_substep": substep % NUM_SUBSTEPS == 0,
+        "at_last_substep": substep % NUM_SUBSTEPS == NUM_SUBSTEPS - 1,
+        "ndyn_substeps_var": NUM_SUBSTEPS,
+    }
+
+
+def swap_advective_tendencies(
+    diagnostics: states.DycoreDiagnostics, at_initial_timestep: bool, at_first_substep: bool
+) -> None:
+    """As the driver does before each substep."""
+    if not (at_initial_timestep and at_first_substep):
+        diagnostics.vertical_wind_advective_tendency.swap()
+    if not at_first_substep:
+        diagnostics.normal_wind_advective_tendency.swap()
+
+
+def next_diagnostics(
+    diagnostics: states.DycoreDiagnostics, out: dict[str, Any]
+) -> states.DycoreDiagnostics:
+    """Take all fields a substep has written from its output."""
+    pairs: dict[str, Any] = {
+        name: common_utils.PredictorCorrectorPair(
+            out[f"{name}_predictor"], out[f"{name}_corrector"]
+        )
+        for name in ("normal_wind_advective_tendency", "vertical_wind_advective_tendency")
+    }
+    fields = {f.name: out[f.name] for f in dataclasses.fields(diagnostics) if f.name in out}
+    return dataclasses.replace(diagnostics, **pairs, **fields)
+
+
+@pytest.mark.parametrize("substep_init, at_initial_timestep, at_last_substep", [(1, True, False)])
+def test_parallel_substeps_in_a_row(  # noqa: PLR0917 [too-many-positional-arguments]
+    experiment: test_defs.Experiment,
+    process_props: decomp_defs.ProcessProperties,
+    decomposition_info: decomp_defs.DecompositionInfo,
+    solver_args: dict[str, Any],
+    fused_solver_args: dict[str, Any],
+    substep_args: dict[str, Any],
+    grid_savepoint: serialbox.IconGridSavepoint,
+    savepoint_nonhydro_init: serialbox.IconNonHydroInitSavepoint,
+    backend: model_backends.BackendLike,
+) -> None:
+    """
+    Each substep reads the output of the previous one, without any other halo exchange.
+
+    The output is NaN outside of the points a substep computes. The substeps are those of a time step
+    and the first ones of the next.
+    """
+    grid = solver_args["grid"]
+    allocator = model_backends.get_allocator(backend)
+    savepoint = savepoint_nonhydro_init
+    scalars = {name: substep_args[name] for name in ("second_order_divdamp_factor", "dtime")} | {
+        "prepare_fluxes_for_advection": True
+    }
+    num_substeps = NUM_SUBSTEPS + 2
+
+    def run_fused_substeps() -> list[dict[str, gtx.Field]]:
+        solver = solve_nonhydro_global.SolveNonhydroGlobal(**fused_solver_args, poison=True)
+        diagnostics = utils.construct_dycore_diagnostic_state_from_savepoint(savepoint)
+        prognostics = utils.construct_prognostic_states_from_savepoint(savepoint).current
+        prep_adv = utils.construct_prep_advection_state_from_savepoint(savepoint, grid, allocator)
+        intermediate_state = solver.initial_intermediate_state()
+        outputs = []
+        for substep in range(num_substeps):
+            flags = substep_flags(substep)
+            swap_advective_tendencies(
+                diagnostics, flags["at_initial_timestep"], flags["at_first_substep"]
+            )
+            out: dict[str, Any] = solver.allocate_output()
+            for field in out.values():
+                field.ndarray[...] = np.nan
+            solver.time_step(
+                dycore_diagnostics=diagnostics,
+                forcing=utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator),
+                prognostic_state=prognostics,
+                intermediate_state=intermediate_state,
+                prep_adv=prep_adv,
+                **scalars,
+                **flags,
+                out=out,
+            )
+            outputs.append({name: out[name] for name in COMPARED_FIELDS})
+            diagnostics = next_diagnostics(diagnostics, out)
+            prognostics = states.PrognosticState(**{name: out[name] for name in PROGNOSTICS})
+            prep_adv = states.PrepAdvection(
+                **{f.name: out[f.name] for f in dataclasses.fields(states.PrepAdvection)}
+            )
+            intermediate_state = solve_nonhydro_global.IntermediateState(
+                *(out[name] for name in solve_nonhydro_global.IntermediateState._fields)
+            )
+        return outputs
+
+    def run_reference_substeps(perturb: bool) -> list[dict[str, gtx.Field]]:
+        solver = solve_nh.SolveNonhydro(
+            **solver_args,
+            owner_mask=grid_savepoint.c_owner_mask(),
+            backend=backend,
+            exchange=decomp_defs.create_exchange(process_props, decomposition_info),
+            max_nudging_coefficient=experiment.config.interpolation.max_nudging_coefficient,
+        )
+        prognostic_states = utils.construct_prognostic_states_from_savepoint(savepoint)
+        if perturb:
+            perturb_by_rounding(prognostic_states.current, process_props, decomposition_info)
+        diagnostics = utils.construct_dycore_diagnostic_state_from_savepoint(savepoint)
+        prep_adv = utils.construct_prep_advection_state_from_savepoint(savepoint, grid, allocator)
+        outputs: list[dict[str, gtx.Field]] = []
+        for substep in range(num_substeps):
+            flags = substep_flags(substep)
+            swap_advective_tendencies(
+                diagnostics, flags["at_initial_timestep"], flags["at_first_substep"]
+            )
+            output = utils.dycore_output(prognostic_states.next, prep_adv, diagnostics)
+            solver.run(
+                utils.dycore_input(
+                    prognostic_states.current,
+                    utils.construct_forcing_state_from_savepoint(savepoint, grid, allocator),
+                    diagnostics,
+                    **scalars,
+                    **flags,
+                ),
+                output,
+            )
+            # copies, as later substeps write to the same fields
+            outputs.append(
+                {
+                    name: gtx.as_field(
+                        (field := getattr(output, name)).domain, field.asnumpy().copy()
+                    )
+                    for name in COMPARED_FIELDS
+                }
+            )
+            prognostic_states.swap()
+        return outputs
+
+    actual = run_fused_substeps()
+    expected, perturbed = run_reference_substeps(False), run_reference_substeps(True)
+    failed: dict[tuple[int, str], float] = {}
+    for substep in range(num_substeps):
+        differences, spread = (
+            largest_differences(
+                f"substep {substep}, {title}",
+                fields[substep],
+                expected[substep],
+                process_props,
+                decomposition_info,
+            )
+            for title, fields in (
+                ("difference", actual),
+                ("spread by rounding of the input", perturbed),
+            )
+        )
+        assert all(np.isfinite(value) for value in spread.values())
+        failed |= {(substep, n): d for n, d in differences.items() if d > max(TOLERANCE, spread[n])}
+    assert failed == {}

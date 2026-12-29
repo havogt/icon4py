@@ -60,6 +60,70 @@ def test_check_owned_ranges(
             )
 
 
+@pytest.mark.parametrize(
+    "levels, halo_level, expected",
+    [
+        ([0, 0, 1, 1, 2], 0, 2),
+        ([0, 0, 1, 1, 2], 1, 4),
+        ([0, 0, 1, 1, 2], 2, 5),
+        ([0, 2, 1], 1, None),
+    ],
+)
+def test_local_range(levels: list[int], halo_level: int, expected: int | None) -> None:
+    size = len(levels)
+    decomposition_info = decomp_defs.DecompositionInfo().set_dimension(
+        dims.CellDim, np.arange(size), np.array(levels) == 0, np.array(levels)
+    )
+    arguments = (process_props_with_other_rank(None), decomposition_info, dims.CellDim, halo_level)
+    if expected is None:
+        with pytest.raises(RuntimeError, match="'Cell' is not sorted"):
+            program_halo_exchange.local_range(*arguments)
+    else:
+        assert program_halo_exchange.local_range(*arguments) == (0, expected)
+
+
+STORED_LEVELS = {"Cell": 2, "Edge": 3, "Vertex": 2}
+
+
+def test_input_is_available_up_to_its_valid_level() -> None:
+    halo_levels = program_halo_exchange.HaloLevels(STORED_LEVELS, valid_levels={"vn": 1, "w": 0})
+    level_2 = ("C2E", "E2V", "V2E")
+    assert halo_levels("vn", ()) and halo_levels("vn", ("C2E",))
+    assert not halo_levels("vn", level_2)
+    assert not halo_levels("w", ("C2E", "E2C"))
+    assert halo_levels("other", level_2) and halo_levels(None, level_2)
+
+
+@pytest.mark.parametrize(
+    "dim, level", [(dims.CellDim, 1), (dims.CellDim, 2), *((dims.EdgeDim, i) for i in (1, 2, 3))]
+)
+def test_output_extent_ends_at_the_requested_level(dim: gtx.Dimension, level: int) -> None:
+    owned = decomp_defs.DecompositionInfo()
+    for d in dims.horizontal_dims():
+        levels = np.arange(STORED_LEVELS[d.value] + 1)
+        owned.set_dimension(d, np.arange(levels.size), levels == 0, levels)
+    process_props = types.SimpleNamespace(
+        comm=types.SimpleNamespace(allgather=lambda value: [value]), rank=0, comm_size=1
+    )
+    halo = program_halo_exchange.make_halo_description(
+        process_props,
+        owned,
+        end_local=dict.fromkeys(dims.horizontal_dims(), 1),
+        rank_dependent_params={},
+        output_levels=[(dim, level), (dim, 0)],
+    )
+    (chain,), extent_on_owned_points = halo.output_extents
+    assert extent_on_owned_points == ()
+    assert getattr(dims, chain[-1]).source == dim
+
+    def is_available(valid_level: int) -> bool:
+        return program_halo_exchange.HaloLevels(STORED_LEVELS, valid_levels={"a": valid_level})(
+            "a", chain
+        )
+
+    assert is_available(level) and not is_available(level - 1)
+
+
 @gtx.field_operator
 def _add_or_copy(
     a: gtx.Field[gtx.Dims[dims.CellDim], gtx.float64], add: bool

@@ -13,15 +13,16 @@ stateless: the step writes new states and never writes into its inputs.
 
 On a distributed grid the inputs must already be valid on every halo point the step reads, and the
 outputs are computed on the owned points only. The step does no halo exchange unless the decomposition
-is given. Then gt4py places exchanges between the stencils, and the inputs must be valid on all local
-points. Incremental analysis update is not supported.
+is given. Then gt4py places exchanges between the stencils. The fields a substep takes from the
+previous one must be valid, and are delivered, up to the halo levels in `OUTPUT_HALO_LEVELS`, all other
+inputs must be valid on all local points. Incremental analysis update is not supported.
 """
 
 from __future__ import annotations
 
 import inspect
 import traceback
-from typing import Any, NamedTuple
+from typing import Any, Final, NamedTuple
 
 import gt4py.next as gtx
 import gt4py.next.typing as gtx_typing
@@ -81,6 +82,33 @@ OUTPUTS = (
     "vertical_cfl",
 )
 
+
+#: The highest halo level on which a substep with halo exchanges delivers an output, if it is not
+#: valid on owned points only. The next substep expects its inputs to be valid there.
+OUTPUT_HALO_LEVELS: Final = {
+    "vn": 3,
+    "w": 2,
+    "rho": 2,
+    "exner": 2,
+    "theta_v": 2,
+    "contravariant_correction_at_cells_on_half_levels": 2,
+    "theta_v_at_cells_on_half_levels": 2,
+    "perturbed_exner_at_cells_on_model_levels": 1,
+    "rho_at_cells_on_half_levels": 2,
+    "vertical_wind_advective_tendency_predictor": 2,
+    "vertical_wind_advective_tendency_corrector": 2,
+    "tangential_wind_on_half_levels": 1,
+    "contravariant_correction_at_edges_on_model_levels": 3,
+}
+
+#: The input the next substep reads an output from, if it has another name. The driver swaps the
+#: pairs of advective tendencies between substeps.
+_NEXT_INPUTS: Final = {
+    **{name: f"current_{name}" for name in ("vn", "w", "rho", "exner", "theta_v")},
+    "normal_wind_advective_tendency_corrector": "predictor_normal_wind_advective_tendency",
+    "vertical_wind_advective_tendency_corrector": "predictor_vertical_wind_advective_tendency",
+    "vertical_wind_advective_tendency_predictor": "corrector_vertical_wind_advective_tendency",
+}
 
 #: The neighbor tables the step reads.
 CONNECTIVITIES = ("C2E", "C2E2CO", "E2C", "E2V", "E2C2E", "E2C2EO", "V2C", "V2E")
@@ -151,6 +179,7 @@ class SolveNonhydroGlobal:
         self._determine_horizontal_domains()
 
         self._process_props = process_props
+        self._output_ranges: list[tuple[int, int]] | None = None
         #: The halo exchanges of each compiled variant, by the values of its static arguments.
         self.placed_exchanges: dict[
             tuple[gtx_typing.Scalar, ...], list[program_halo_exchange.PlacedExchange]
@@ -222,6 +251,14 @@ class SolveNonhydroGlobal:
             decomposition_info,
             {dims.CellDim: self._cells, dims.EdgeDim: self._edges},
         )
+        output_levels = [
+            (next(iter(domain)), OUTPUT_HALO_LEVELS.get(name, 0))
+            for name, domain in zip(OUTPUTS, self._output_domains(), strict=True)
+        ]
+        self._output_ranges = [
+            program_halo_exchange.local_range(process_props, decomposition_info, dim, level)
+            for dim, level in output_levels
+        ]
         self.halo = program_halo_exchange.make_halo_description(
             process_props,
             decomposition_info,
@@ -230,6 +267,10 @@ class SolveNonhydroGlobal:
                 for d in dims.horizontal_dims()
             },
             rank_dependent_params={},
+            valid_levels={
+                _NEXT_INPUTS.get(name, name): OUTPUT_HALO_LEVELS.get(name, 0) for name in OUTPUTS
+            },
+            output_levels=output_levels,
         )
         self.halo_exchange = program_halo_exchange.ProgramHaloExchange(
             process_props,
@@ -293,7 +334,7 @@ class SolveNonhydroGlobal:
         cells_khalf = {dims.CellDim: self._cells, dims.KHalfDim: (0, nlev + 1)}
         edges_k = {dims.EdgeDim: self._edges, dims.KDim: (0, nlev)}
         edges_khalf = {dims.EdgeDim: self._edges, dims.KHalfDim: (0, nlev + 1)}
-        return (
+        domains = (
             edges_k,
             cells_khalf,
             cells_k,
@@ -318,6 +359,12 @@ class SolveNonhydroGlobal:
             cells_khalf,
             cells_khalf,
             cells_khalf,
+        )
+        if self._output_ranges is None:
+            return domains
+        return tuple(
+            {dim: range_ if dim.kind == gtx.DimensionKind.HORIZONTAL else r for dim, r in d.items()}
+            for d, range_ in zip(domains, self._output_ranges, strict=True)
         )
 
     def allocate_output(self) -> dict[str, gtx.Field]:
