@@ -43,6 +43,15 @@ pytestmark = [
         [(test_defs.Experiments.EXCLAIM_APE, "2000-01-01T00:00:02.000")],
     ),
     pytest.mark.parametrize("process_props", [True], indirect=True),
+    pytest.mark.parametrize(
+        "substep_init, at_initial_timestep, at_last_substep",
+        [
+            pytest.param(1, True, False, id="first_substep_of_initial_timestep"),
+            pytest.param(1, False, False, id="first_substep"),
+            pytest.param(2, False, False, id="middle_substep"),
+            pytest.param(2, False, True, id="last_substep"),
+        ],
+    ),
 ]
 
 
@@ -83,19 +92,20 @@ def solver_args(  # noqa: PLR0917 [too-many-positional-arguments]
 def substep_args(
     experiment: test_defs.Experiment,
     substep_init: int,
+    at_initial_timestep: bool,
+    at_last_substep: bool,
     savepoint_nonhydro_init: serialbox.IconNonHydroInitSavepoint,
 ) -> dict[str, Any]:
-    ndyn_substeps = experiment.config.driver.ndyn_substeps
     return {
         "second_order_divdamp_factor": savepoint_nonhydro_init.divdamp_fac_o2(),
         "dtime": savepoint_nonhydro_init.dtime(),
-        "ndyn_substeps_var": ndyn_substeps,
-        "at_initial_timestep": True,
+        "ndyn_substeps_var": experiment.config.driver.ndyn_substeps,
+        "at_initial_timestep": at_initial_timestep,
         "prepare_fluxes_for_advection": savepoint_nonhydro_init.get_metadata("prep_adv").get(
             "prep_adv"
         ),
         "at_first_substep": substep_init == 1,
-        "at_last_substep": substep_init == ndyn_substeps,
+        "at_last_substep": at_last_substep,
     }
 
 
